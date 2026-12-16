@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "732161896283",
+    "project_id": "datamagic-87717",
+    "storage_bucket": "datamagic-87717.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:732161896283:android:230413fa0ce7471539f47e",
+        "android_client_info": {
+          "package_name": "com.example.datamagic_lite"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDjoJMwmb3SctA2duM4Z4TIGtFJV1kj4w4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Temporary evaluation-only rule. Do not use for production.
+    // Add Firebase Authentication and owner-based access before deployment.
+    match /datasets/{datasetId} {
+      allow read, write: if true;
+      match /rows/{rowId} {
+        allow read, write: if true;
+      }
+    }
+  }
+}
