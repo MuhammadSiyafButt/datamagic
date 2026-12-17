@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:datamagic_lite/data/dataset_repository.dart';
 import 'package:datamagic_lite/data/dataset_stats.dart';
+import 'package:datamagic_lite/data/gemini_service.dart';
 import 'package:datamagic_lite/theme/app_style.dart';
 import 'package:datamagic_lite/widgets/custom_app_bar.dart';
 
@@ -39,6 +40,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final DatasetRepository _repo = DatasetRepository();
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final GeminiService _gemini = GeminiService();
+  final List<Map<String, String>> _history = [];
 
   CollectionReference<Map<String, dynamic>> get _datasetsCollection =>
       _firestore.collection('datasets');
@@ -50,9 +53,8 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _loadDataset();
     _addBotMessage(
-      'Assalam-o-Alaikum! Main aapke data ka chatbot hoon. '
-      'Aap is file ke baare mein kuch bhi pooch sakte hain '
-      '(total rows, columns, max, min, average, waghera).',
+      'Assalam-o-Alaikum! Main aapke dataset ka AI assistant hoon. '
+      'Aap is file ke baare mein koi bhi sawal pooch sakte hain — summary, trends, comparison, highest/lowest, missing values, ya kisi specific record ke baare mein.',
     );
   }
 
@@ -385,6 +387,49 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     }
 
+    if (q.contains('missing') || q.contains('null') || q.contains('khali') || q.contains('empty')) {
+      final miss = _stats!.missingValues;
+      final byCol = _stats!.columns.where((c)=>c.missingCount>0).map((c)=>'${c.name}: ${c.missingCount}').join(', ');
+      return t(
+        'Total missing values: $miss.${byCol.isNotEmpty ? '\nBy column: $byCol' : '\nNo missing values found in columns.'}',
+        'Total missing values: $miss.${byCol.isNotEmpty ? '\nColumn wise: $byCol' : '\nKoi missing value nahi mili.'}',
+      );
+    }
+
+    if (q.contains('duplicate') || q.contains('dupli')) {
+      return t('Duplicate rows: ${_stats!.duplicateRows}.', 'Duplicate rows: ${_stats!.duplicateRows} hain.');
+    }
+
+    if (q.contains('outlier') || q.contains('unusual')) {
+      final outs = _stats!.numericColumns.where((c)=>c.outliers.isNotEmpty).map((c)=>'${c.name}: ${c.outliers.length} outlier(s)').join('\n');
+      return t(outs.isEmpty ? 'No outliers detected (IQR method).' : 'Outliers (IQR method):\n$outs',
+               outs.isEmpty ? 'Koi outlier nahi mila (IQR method).' : 'Outliers (IQR method):\n$outs');
+    }
+
+    if (q.contains('correlation') || q.contains('relationship') || q.contains('relate')) {
+      final nums = _stats!.numericColumns.map((c)=>c.name).toList();
+      if (nums.length < 2) return t('Need at least 2 numeric columns for correlation.', 'Correlation ke liye kam az kam 2 numeric columns chahiye.');
+      final lines = <String>[];
+      for (var i=0;i<nums.length && lines.length<6;i++){
+        for (var j=i+1;j<nums.length && lines.length<6;j++){
+          final r = DatasetStatsService.correlation(rows:_rows,xColumn:nums[i],yColumn:nums[j]);
+          if (r!=null) lines.add('${nums[i]} vs ${nums[j]}: ${r.toStringAsFixed(3)}');
+        }
+      }
+      return t(lines.isEmpty ? 'Could not compute correlations.' : 'Correlations (Pearson):\n${lines.join('\n')}',
+               lines.isEmpty ? 'Correlation compute nahi ho saki.' : 'Correlations (Pearson):\n${lines.join('\n')}');
+    }
+
+    if (q.contains('median')) {
+      if (col != null && colStat != null && colStat.isNumeric) {
+        return t('Median of "$col" is ${fmtNum(colStat.median ?? 0)}.', '"$col" ka median ${fmtNum(colStat.median ?? 0)} hai.');
+      }
+      final numeric = _stats!.numericColumns;
+      if (numeric.isEmpty) return t('No numeric columns found.', 'Koi numeric column nahi mila.');
+      final lines = numeric.take(8).map((c) => '${c.name}: median ${fmtNum(c.median ?? 0)}').join('\n');
+      return t('Medians:\n$lines', 'Medians:\n$lines');
+    }
+
     if (q.contains('average') || q.contains('mean') || q.contains('avg') || q.contains('ausat') || q.contains('ausatan')) {
       if (col != null && colStat != null) {
         if (colStat.isNumeric) {
@@ -465,7 +510,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _sendMessage() {
+  Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty || _isTyping) return;
 
@@ -474,22 +519,55 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => _isTyping = true);
     _scrollToBottom();
 
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (!mounted) return;
-      final answer = _generateAnswer(text);
-      setState(() {
-        _messages.add(
-          _ChatMessage(
-            text: answer,
-            isUser: false,
-            isUrdu: _isUrduText(answer),
-            time: DateTime.now(),
-          ),
+    String answer;
+    try {
+      // Try Gemini first (uses computed summary, not raw full dump)
+      String? geminiAnswer;
+      if (_gemini.isConfigured && _stats != null) {
+        final summary = DatasetStatsService.buildPromptSummary(
+          datasetName: widget.datasetName,
+          headers: _headers,
+          rows: _rows,
+          stats: _stats!,
         );
-        _isTyping = false;
-      });
-      _scrollToBottom();
+        geminiAnswer = await _gemini.ask(
+          question: text,
+          datasetSummary: summary,
+          history: _history,
+        );
+      }
+      answer = geminiAnswer ?? _generateAnswer(text);
+    } catch (_) {
+      answer = _generateAnswer(text);
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _messages.add(
+        _ChatMessage(
+          text: answer,
+          isUser: false,
+          isUrdu: _isUrduText(answer),
+          time: DateTime.now(),
+        ),
+      );
+      _isTyping = false;
     });
+    _history.add({'role': 'user', 'text': text});
+    _history.add({'role': 'model', 'text': answer});
+    if (_history.length > 20) {
+      _history.removeRange(0, _history.length - 20);
+    }
+    _scrollToBottom();
+  }
+
+  void _startNewChat() {
+    setState(() {
+      _messages.clear();
+      _history.clear();
+      _isTyping = false;
+    });
+    _addBotMessage('New chat started. Ask anything about this dataset. / Nayi chat shuru ho gayi, dataset ke baare mein kuch bhi poochein.');
   }
 
   String _formatTime(DateTime t) {
@@ -668,9 +746,27 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: CustomAppBar(
         title: 'AI Chat — ${widget.datasetName}',
         showBack: true,
+        actions: [
+          IconButton(
+            tooltip: 'New chat',
+            onPressed: _startNewChat,
+            icon: const Icon(Icons.add_comment_outlined),
+          ),
+        ],
       ),
       body: Column(
         children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: kPrimaryLight,
+            child: Text(
+              _gemini.isConfigured
+                  ? 'AI mode: Gemini (with local data-summary fallback)'
+                  : 'AI mode: Local data analysis (set GEMINI_API_KEY via --dart-define to enable Gemini)',
+              style: kCaptionStyle.copyWith(fontSize: 11, color: kPrimaryColor),
+            ),
+          ),
           Expanded(
             child: _messages.isEmpty && !_isTyping
                 ? _buildIntro()
