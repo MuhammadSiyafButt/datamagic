@@ -53,6 +53,16 @@ dependencies:
   # device/API feature - exchange rates, no API key required).
   http: ^1.3.0
 
+  # PDF report generation.
+  pdf: ^3.11.0
+  printing: ^5.13.0
+
+  # File system path for saving generated PDF.
+  path_provider: ^2.1.3
+
+  # Share PDF via WhatsApp, Email, etc.
+  share_plus: 12.0.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

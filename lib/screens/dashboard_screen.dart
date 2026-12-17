@@ -4,7 +4,10 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:datamagic_lite/data/dataset_repository.dart';
 import 'package:datamagic_lite/data/dataset_stats.dart';
+import 'package:datamagic_lite/screens/chat_screen.dart';
 import 'package:datamagic_lite/screens/data_table_screen.dart';
+import 'package:datamagic_lite/screens/export_screen.dart';
+import 'package:datamagic_lite/screens/report_screen.dart';
 import 'package:datamagic_lite/theme/app_style.dart';
 import 'package:datamagic_lite/widgets/chart_card.dart';
 import 'package:datamagic_lite/widgets/custom_app_bar.dart';
@@ -115,6 +118,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       stats: stats,
                     ),
                     const SizedBox(height: kSpacingMedium),
+                    // Quick action row
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _ActionTile(
+                            icon: Icons.table_chart_outlined,
+                            label: 'Data table',
+                            color: kSkyColor,
+                            onTap: widget.datasetId == null
+                                ? null
+                                : () => _navigate(
+                                    context,
+                                    DataTableScreen(datasetId: dataset.id),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _ActionTile(
+                            icon: Icons.auto_awesome_rounded,
+                            label: 'Chat with Data',
+                            color: kPrimaryColor,
+                            onTap: widget.datasetId == null
+                                ? null
+                                : () => _navigate(
+                                    context,
+                                    ChatScreen(
+                                      datasetId: dataset.id,
+                                      datasetName: dataset.name,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _ActionTile(
+                            icon: Icons.picture_as_pdf_rounded,
+                            label: 'Download Report',
+                            color: kAccentColor,
+                            onTap: widget.datasetId == null
+                                ? null
+                                : () => _navigate(
+                                    context,
+                                    ReportScreen(
+                                      datasetId: dataset.id,
+                                      datasetName: dataset.name,
+                                      datasetType: dataset.type,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _ActionTile(
+                            icon: Icons.ios_share_rounded,
+                            label: 'Export',
+                            color: kCoralColor,
+                            onTap: () => _navigate(context, const ExportScreen()),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: kSpacingMedium),
                     _ChartControls(
                       headers: dataset.headers,
                       numericColumns: stats.numericColumns.map((c) => c.name).toList(),
@@ -192,7 +258,68 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  void _navigate(BuildContext context, Widget screen) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
   final DatasetRepository _repository = DatasetRepository();
+}
+
+/// Quick action tile used on the dashboard.
+class _ActionTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+
+  const _ActionTile({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: kBorderColor),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(icon, size: 22, color: color),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontFamily: kFontFamily,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: kTextPrimaryColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Summary hero showing statistics computed from the actual uploaded data.
