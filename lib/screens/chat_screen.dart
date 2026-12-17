@@ -174,142 +174,295 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Simple RAG-style answer engine based on uploaded data.
   String _generateAnswer(String question) {
     final q = question.trim().toLowerCase();
+    final urdu = _isUrduText(question);
 
     if (_stats == null || _rows.isEmpty) {
-      return _isUrduText(question)
+      return urdu
           ? 'Abhi data available nahi hai. Thora ruko aur dobara koshish karein.'
           : 'No data available yet. Please wait and try again.';
     }
 
-    final urdu = _isUrduText(question);
+    String t(String en, String ur) => urdu ? ur : en;
 
-    // Helper: find column by name in question
-    String? _findColumn() {
-      for (final h in _headers) {
-        if (q.contains(h.toLowerCase())) return h;
+    String? findColumn() {
+      final sorted = [..._headers]..sort((a, b) => b.length.compareTo(a.length));
+      for (final h in sorted) {
+        final hl = h.toLowerCase().trim();
+        if (hl.isEmpty) continue;
+        if (q.contains(hl)) return h;
+        final hn = hl.replaceAll('_', ' ').replaceAll('-', ' ');
+        if (hn != hl && q.contains(hn)) return h;
       }
       return null;
     }
 
-    // Greetings
-    if (q.contains('hello') || q.contains('hi') || q.contains('salam') ||
-        q.contains('assalam') || q.contains('namaste')) {
-      return urdu
-          ? 'Assalam-o-Alaikum! Main aapke data ka chatbot hoon. Kuch poochein.'
-          : 'Hello! I am your data chatbot. Ask me anything.';
-    }
-
-    // Total rows / count
-    if (q.contains('total') || q.contains('count') || q.contains('rows') ||
-        q.contains('records') || q.contains('kitne') || q.contains('row')) {
-      if (urdu) {
-        return 'Is dataset mein total ${_stats!.totalRecords} records hain.';
+    ColumnStat? statFor(String name) {
+      for (final c in _stats!.columns) {
+        if (c.name.toLowerCase() == name.toLowerCase()) return c;
       }
-      return 'This dataset has ${_stats!.totalRecords} total records.';
+      return null;
     }
 
-    // Total columns
-    if (q.contains('column') || q.contains('header') || q.contains('columns')) {
-      if (urdu) {
-        return 'Is dataset mein ${_stats!.totalColumns} columns hain: ${_headers.join(', ')}.';
+    double? toNum(dynamic v) {
+      if (v == null) return null;
+      if (v is num) return v.toDouble();
+      final s = v.toString().trim().replaceAll(',', '');
+      if (s.isEmpty) return null;
+      return double.tryParse(s);
+    }
+
+    String fmtNum(double n) {
+      if (n == n.roundToDouble()) return n.toInt().toString();
+      return n.toStringAsFixed(2);
+    }
+
+    String rowSummary(Map<String, dynamic> row, {List<String>? cols, int maxCols = 6}) {
+      final use = cols ?? _headers.take(maxCols).toList();
+      final parts = <String>[];
+      for (final h in use) {
+        if (!row.containsKey(h)) continue;
+        final v = row[h];
+        if (v == null) continue;
+        final s = v.toString().trim();
+        if (s.isEmpty) continue;
+        parts.add('$h: $s');
       }
-      return 'This dataset has ${_stats!.totalColumns} columns: ${_headers.join(', ')}.';
+      return parts.join(', ');
     }
 
-    // Column-specific questions: max / min / average / sum
-    final column = _findColumn();
-    if (column != null) {
-      final colStat = _stats!.columns.firstWhere(
-        (c) => c.name.toLowerCase() == column.toLowerCase(),
-        orElse: () => _stats!.columns.first,
+    List<Map<String, dynamic>> rowsMatching(String column, String value) {
+      final v = value.toLowerCase().trim();
+      return _rows.where((r) {
+        final cell = (r[column] ?? '').toString().toLowerCase().trim();
+        return cell == v || cell.contains(v) || v.contains(cell);
+      }).toList();
+    }
+
+    String? findMentionedValue() {
+      final quote = RegExp("\"([^\"]+)\"|'([^']+)'").firstMatch(question);
+      if (quote != null) return (quote.group(1) ?? quote.group(2))?.trim();
+      String? best;
+      for (final row in _rows.take(200)) {
+        for (final h in _headers) {
+          final cell = (row[h] ?? '').toString().trim();
+          if (cell.isEmpty) continue;
+          final cl = cell.toLowerCase();
+          if (cl.length < 2) continue;
+          // skip pure numbers that are too common/small unless long
+          if (q.contains(cl)) {
+            if (best == null || cl.length > best.toLowerCase().length) best = cell;
+          }
+        }
+      }
+      return best;
+    }
+
+    if (RegExp(r'\b(hello|hi|hey|salam|assalam|aoa|namaste)\b').hasMatch(q)) {
+      return t(
+        'Hello! I can answer questions about this dataset. Ask anything like totals, highest/lowest, filters, counts, or details for a specific value.',
+        'Assalam-o-Alaikum! Main is dataset ke baare mein kuch bhi bata sakta hoon. Aap total, sab se zyada/kam, filter, count, ya kisi specific value ke baare mein pooch sakte hain.',
       );
+    }
 
-      if (q.contains('max') || q.contains('highest') ||
-          q.contains('sab se zyada') || q.contains('barah')) {
-        if (!colStat.isNumeric) {
-          return urdu
-              ? 'Column "$column" numeric nahi hai, is liye max nahi nikal sakte.'
-              : 'Column "$column" is not numeric, cannot calculate max.';
-        }
-        if (urdu) {
-          return 'Column "$column" ki sab se zyada value ${colStat.max!.toStringAsFixed(2)} hai.';
-        }
-        return 'The maximum value of "$column" is ${colStat.max!.toStringAsFixed(2)}.';
+    if (q.contains('help') || q.contains('kya kar') || q.contains('what can you') || q.contains('madad')) {
+      return t(
+        'You can ask things like:\n- How many rows/columns?\n- Show columns\n- Highest/lowest <column>\n- Average/sum of <column>\n- How many records where <column> is <value>?\n- Show details for <value>\n- Top categories in <column>\n- Summary of the data',
+        'Aap aise sawal pooch sakte hain:\n- Total rows/columns kitne hain?\n- Columns ke naam batao\n- <column> ka sab se zyada/kam kya hai?\n- <column> ka average/sum kya hai?\n- <column> me <value> kitni dafa hai?\n- <value> ki details dikhao\n- <column> ki top categories\n- Data ka summary',
+      );
+    }
+
+    final col = findColumn();
+    final colStat = col == null ? null : statFor(col);
+
+    if (q.contains('summary') || q.contains('overview') || q.contains('khulasa') || q.contains('data kya') || q.contains('dataset') && q.contains('about')) {
+      final numeric = _stats!.numericColumns.map((c) => c.name).take(6).join(', ');
+      final cats = _stats!.categoricalColumns.map((c) => c.name).take(6).join(', ');
+      return t(
+        'Dataset summary:\n- Rows: ${_stats!.totalRecords}\n- Columns (${_stats!.totalColumns}): ${_headers.join(', ')}\n- Numeric: ${numeric.isEmpty ? 'None' : numeric}\n- Categorical: ${cats.isEmpty ? 'None' : cats}\nAsk me anything specific about any column or value.',
+        'Dataset ka khulasa:\n- Rows: ${_stats!.totalRecords}\n- Columns (${_stats!.totalColumns}): ${_headers.join(', ')}\n- Numeric: ${numeric.isEmpty ? 'Koi nahi' : numeric}\n- Categorical: ${cats.isEmpty ? 'Koi nahi' : cats}\nAap kisi bhi column ya value ke baare mein specific sawal pooch sakte hain.',
+      );
+    }
+
+    if ((q.contains('column') || q.contains('header') || q.contains('field')) &&
+        (q.contains('name') || q.contains('list') || q.contains('kaun') || q.contains('kon') || q.contains('kya') || q.contains('show') || q.contains('batao') || q.contains('all'))) {
+      return t(
+        'Columns (${_stats!.totalColumns}): ${_headers.join(', ')}.',
+        'Columns (${_stats!.totalColumns}): ${_headers.join(', ')}.',
+      );
+    }
+
+    if ((q.contains('row') || q.contains('record') || q.contains('entry') || q.contains('entries')) &&
+        (q.contains('total') || q.contains('how many') || q.contains('kitne') || q.contains('kitni') || q.contains('count') || q.contains('number'))) {
+      return t(
+        'This dataset has ${_stats!.totalRecords} rows/records.',
+        'Is dataset me total ${_stats!.totalRecords} rows/records hain.',
+      );
+    }
+
+    if (q.contains('how many') || q.contains('kitne') || q.contains('kitni') || q.contains('count')) {
+      final val = findMentionedValue();
+      if (col != null && val != null) {
+        final matches = rowsMatching(col, val);
+        return t(
+          'Found ${matches.length} record(s) where "$col" matches "$val".',
+          '"$col" me "$val" ke ${matches.length} record(s) mile.',
+        );
       }
-
-      if (q.contains('min') || q.contains('lowest') ||
-          q.contains('sab se kam') || q.contains('kam se kam')) {
-        if (!colStat.isNumeric) {
-          return urdu
-              ? 'Column "$column" numeric nahi hai, is liye min nahi nikal sakte.'
-              : 'Column "$column" is not numeric, cannot calculate min.';
-        }
-        if (urdu) {
-          return 'Column "$column" ki sab se kam value ${colStat.min!.toStringAsFixed(2)} hai.';
-        }
-        return 'The minimum value of "$column" is ${colStat.min!.toStringAsFixed(2)}.';
+      if (val != null) {
+        final count = _rows.where((r) => _headers.any((h) => (r[h] ?? '').toString().toLowerCase().contains(val.toLowerCase()))).length;
+        return t('Found $count record(s) containing "$val".', '"$val" wale $count record(s) mile.');
       }
-
-      if (q.contains('average') || q.contains('mean') ||
-          q.contains('ausat') || q.contains('avg')) {
-        if (!colStat.isNumeric) {
-          return urdu
-              ? 'Column "$column" numeric nahi hai, is liye average nahi nikal sakte.'
-              : 'Column "$column" is not numeric, cannot calculate average.';
-        }
-        if (urdu) {
-          return 'Column "$column" ki average value ${colStat.average!.toStringAsFixed(2)} hai.';
-        }
-        return 'The average value of "$column" is ${colStat.average!.toStringAsFixed(2)}.';
+      if (q.contains('column') || q.contains('field') || q.contains('header')) {
+        return t('This dataset has ${_stats!.totalColumns} columns: ${_headers.join(', ')}.',
+                 'Is dataset me ${_stats!.totalColumns} columns hain: ${_headers.join(', ')}.');
       }
+      if (col != null && colStat != null && !colStat.isNumeric) {
+        return t(
+          'Column "$col" has ${colStat.categoryCounts.length} unique values across ${colStat.valueCount} non-empty records.',
+          'Column "$col" me ${colStat.categoryCounts.length} unique values hain (${colStat.valueCount} non-empty records).',
+        );
+      }
+      if (q.contains('row') || q.contains('record') || q.contains('entry') || q.contains('data')) {
+        return t('This dataset has ${_stats!.totalRecords} rows/records.',
+                 'Is dataset me ${_stats!.totalRecords} rows/records hain.');
+      }
+      return t(
+        'This dataset has ${_stats!.totalRecords} rows and ${_stats!.totalColumns} columns.',
+        'Is dataset me ${_stats!.totalRecords} rows aur ${_stats!.totalColumns} columns hain.',
+      );
+    }
 
-      if (q.contains('sum') || q.contains('total') || q.contains('jama') ||
-          q.contains('kul')) {
-        if (!colStat.isNumeric) {
-          return urdu
-              ? 'Column "$column" numeric nahi hai, is liye sum nahi nikal sakte.'
-              : 'Column "$column" is not numeric, cannot calculate sum.';
+    if (q.contains('max') || q.contains('highest') || q.contains('largest') || q.contains('top') || q.contains('sab se zyada') || q.contains('sabse zyada') || q.contains('zyada')) {
+      if (col != null && colStat != null) {
+        if (colStat.isNumeric) {
+          Map<String, dynamic>? bestRow;
+          double? bestVal;
+          for (final r in _rows) {
+            final n = toNum(r[col]);
+            if (n == null) continue;
+            if (bestVal == null || n > bestVal) { bestVal = n; bestRow = r; }
+          }
+          if (bestRow != null && bestVal != null) {
+            return t(
+              'Highest "$col" is ${fmtNum(bestVal)}.\nRecord: ${rowSummary(bestRow)}',
+              '"$col" ki sab se zyada value ${fmtNum(bestVal)} hai.\nRecord: ${rowSummary(bestRow)}',
+            );
+          }
+        } else {
+          final top = colStat.categoryCounts.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+          if (top.isNotEmpty) {
+            final lines = top.take(8).map((e) => '${e.key}: ${e.value}').join('\n');
+            return t('Top values in "$col":\n$lines', '"$col" ki top values:\n$lines');
+          }
         }
-        if (urdu) {
-          return 'Column "$column" ki kul sum ${colStat.sum!.toStringAsFixed(2)} hai.';
-        }
-        return 'The sum of "$column" is ${colStat.sum!.toStringAsFixed(2)}.';
+      }
+      final numCols = _stats!.numericColumns;
+      if (numCols.isNotEmpty) {
+        final c = numCols.first;
+        return t('Highest "${c.name}" is ${fmtNum(c.max ?? 0)}. Ask "highest <column name>" for another column.',
+                 '"${c.name}" ki sab se zyada value ${fmtNum(c.max ?? 0)} hai. Kisi aur column ke liye "highest <column>" likhein.');
       }
     }
 
-    // General average of all numeric columns
-    if (q.contains('average') || q.contains('mean') || q.contains('ausat')) {
+    if (q.contains('min') || q.contains('lowest') || q.contains('smallest') || q.contains('sab se kam') || q.contains('sabse kam') || q.contains('minimum')) {
+      if (col != null && colStat != null && colStat.isNumeric) {
+        Map<String, dynamic>? bestRow;
+        double? bestVal;
+        for (final r in _rows) {
+          final n = toNum(r[col]);
+          if (n == null) continue;
+          if (bestVal == null || n < bestVal) { bestVal = n; bestRow = r; }
+        }
+        if (bestRow != null && bestVal != null) {
+          return t(
+            'Lowest "$col" is ${fmtNum(bestVal)}.\nRecord: ${rowSummary(bestRow)}',
+            '"$col" ki sab se kam value ${fmtNum(bestVal)} hai.\nRecord: ${rowSummary(bestRow)}',
+          );
+        }
+      }
+      if (col != null && colStat != null && !colStat.isNumeric) {
+        return t('"$col" is not numeric.', '"$col" numeric nahi hai.');
+      }
+    }
+
+    if (q.contains('average') || q.contains('mean') || q.contains('avg') || q.contains('ausat') || q.contains('ausatan')) {
+      if (col != null && colStat != null) {
+        if (colStat.isNumeric) {
+          return t('Average of "$col" is ${fmtNum(colStat.average ?? 0)} (min ${fmtNum(colStat.min ?? 0)}, max ${fmtNum(colStat.max ?? 0)}).',
+                   '"$col" ka average ${fmtNum(colStat.average ?? 0)} hai (min ${fmtNum(colStat.min ?? 0)}, max ${fmtNum(colStat.max ?? 0)}).');
+        }
+        return t('"$col" is not numeric, so average cannot be calculated.', '"$col" numeric nahi hai, average nahi nikal sakta.');
+      }
       final numeric = _stats!.numericColumns;
-      if (numeric.isEmpty) {
-        return urdu ? 'Koi numeric column nahi mila.' : 'No numeric column found.';
-      }
-      final avg = numeric.fold<double>(0, (s, c) => s + (c.average ?? 0)) / numeric.length;
-      return urdu
-          ? 'Sabhi numeric columns ki average ${avg.toStringAsFixed(2)} hai.'
-          : 'Average of all numeric columns is ${avg.toStringAsFixed(2)}.';
+      if (numeric.isEmpty) return t('No numeric columns found.', 'Koi numeric column nahi mila.');
+      final lines = numeric.take(8).map((c) => '${c.name}: avg ${fmtNum(c.average ?? 0)}').join('\n');
+      return t('Averages:\n$lines', 'Averages:\n$lines');
     }
 
-    // Category counts for a categorical column
-    if (q.contains('category') || q.contains('categories') ||
-        q.contains('count per') || q.contains('har category')) {
-      final categorical = _stats!.categoricalColumns;
-      if (categorical.isEmpty) {
-        return urdu ? 'Koi categorical column nahi mila.' : 'No categorical column found.';
+    if (q.contains('sum') || q.contains('total') || q.contains('jama') || q.contains('kul')) {
+      if (col != null && colStat != null) {
+        if (colStat.isNumeric) {
+          return t('Sum of "$col" is ${fmtNum(colStat.sum ?? 0)}.', '"$col" ka total/sum ${fmtNum(colStat.sum ?? 0)} hai.');
+        }
+        return t('"$col" is not numeric.', '"$col" numeric nahi hai.');
       }
-      final c = categorical.first;
-      final top = c.categoryCounts.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      final topEntry = top.first;
-      return urdu
-          ? 'Column "${c.name}" mein sab se zyada "${topEntry.key}" hai (${topEntry.value} records).'
-          : 'In "${c.name}", "${topEntry.key}" is highest with ${topEntry.value} records.';
+      return t('Total rows: ${_stats!.totalRecords}, Total columns: ${_stats!.totalColumns}.', 'Total rows: ${_stats!.totalRecords}, Total columns: ${_stats!.totalColumns}.');
     }
 
-    // Default fallback
-    if (urdu) {
-      return 'Main is sawal ka jawab nahi de sakta. Please try: total rows, columns, max, min, average, ya sum poochein kisi column ke baare mein.';
+    if (q.contains('show') || q.contains('list') || q.contains('dikhao') || q.contains('batao') || q.contains('find') || q.contains('search') || q.contains('details') || q.contains('kis') || q.contains('kon') || q.contains('who') || q.contains('which') || q.contains('kahan')) {
+      final val = findMentionedValue();
+      if (val != null) {
+        final matches = _rows.where((r) => _headers.any((h) => (r[h] ?? '').toString().toLowerCase().contains(val.toLowerCase()))).toList();
+        if (matches.isEmpty) return t('No record found for "$val".', '"$val" ke liye koi record nahi mila.');
+        final preview = matches.take(5).map((r) => '- ${rowSummary(r)}').join('\n');
+        return t('Found ${matches.length} record(s) for "$val":\n$preview', '"$val" ke liye ${matches.length} record(s) mile:\n$preview');
+      }
+      if (col != null && colStat != null) {
+        if (colStat.isNumeric) {
+          return t(
+            '"$col" stats: min ${fmtNum(colStat.min ?? 0)}, max ${fmtNum(colStat.max ?? 0)}, avg ${fmtNum(colStat.average ?? 0)}, sum ${fmtNum(colStat.sum ?? 0)}.',
+            '"$col" stats: min ${fmtNum(colStat.min ?? 0)}, max ${fmtNum(colStat.max ?? 0)}, avg ${fmtNum(colStat.average ?? 0)}, sum ${fmtNum(colStat.sum ?? 0)}.',
+          );
+        }
+        final top = colStat.categoryCounts.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+        final lines = top.take(10).map((e) => '${e.key}: ${e.value}').join('\n');
+        return t('"$col" values:\n$lines', '"$col" ki values:\n$lines');
+      }
+      final preview = _rows.take(3).map((r) => '- ${rowSummary(r, maxCols: 5)}').join('\n');
+      return t('Sample records:\n$preview', 'Sample records:\n$preview');
     }
-    return 'I cannot answer this question. Try asking: total rows, columns, max, min, average, or sum of a specific column.';
+
+    if (col != null && colStat != null) {
+      if (colStat.isNumeric) {
+        return t(
+          '"$col" (numeric): count ${colStat.valueCount}, min ${fmtNum(colStat.min ?? 0)}, max ${fmtNum(colStat.max ?? 0)}, avg ${fmtNum(colStat.average ?? 0)}, sum ${fmtNum(colStat.sum ?? 0)}.',
+          '"$col" (numeric): count ${colStat.valueCount}, min ${fmtNum(colStat.min ?? 0)}, max ${fmtNum(colStat.max ?? 0)}, avg ${fmtNum(colStat.average ?? 0)}, sum ${fmtNum(colStat.sum ?? 0)}.',
+        );
+      }
+      final top = colStat.categoryCounts.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+      final lines = top.take(10).map((e) => '${e.key}: ${e.value}').join('\n');
+      return t('"$col" (categorical): ${colStat.valueCount} values, ${colStat.categoryCounts.length} unique.\nTop values:\n$lines',
+               '"$col" (categorical): ${colStat.valueCount} values, ${colStat.categoryCounts.length} unique.\nTop values:\n$lines');
+    }
+
+    final val = findMentionedValue();
+    if (val != null) {
+      final matches = _rows.where((r) => _headers.any((h) => (r[h] ?? '').toString().toLowerCase().contains(val.toLowerCase()))).toList();
+      if (matches.isNotEmpty) {
+        final preview = matches.take(5).map((r) => '- ${rowSummary(r)}').join('\n');
+        return t('Found ${matches.length} record(s) matching "$val":\n$preview',
+                 '"$val" se match hone wale ${matches.length} record(s):\n$preview');
+      }
+    }
+
+    // Smart fallback: answer based on actual data context
+    final numericNames = _stats!.numericColumns.map((c) => c.name).take(6).join(', ');
+    final catNames = _stats!.categoricalColumns.map((c) => c.name).take(6).join(', ');
+    final sample = _rows.isNotEmpty ? rowSummary(_rows.first, maxCols: 5) : '';
+    return t(
+      'I can answer from this file\'s data (no internet/AI model needed).\nRows: ${_stats!.totalRecords}, Columns: ${_headers.join(', ')}\nNumeric: ${numericNames.isEmpty ? 'none' : numericNames}\nCategorical: ${catNames.isEmpty ? 'none' : catNames}\nSample row: $sample\n\nAsk by mentioning a column name or value, e.g. "highest ${_stats!.numericColumns.isNotEmpty ? _stats!.numericColumns.first.name : 'column'}", "how many <value>", or "show details for <value>".',
+      'Main is file ke actual data se jawab deta hoon (koi external AI key nahi chahiye).\nRows: ${_stats!.totalRecords}, Columns: ${_headers.join(', ')}\nNumeric: ${numericNames.isEmpty ? 'koi nahi' : numericNames}\nCategorical: ${catNames.isEmpty ? 'koi nahi' : catNames}\nSample row: $sample\n\nAap column ka naam ya koi value likh kar pooch sakte hain, misal: "highest ${_stats!.numericColumns.isNotEmpty ? _stats!.numericColumns.first.name : 'column'}", "kitne <value>", ya "<value> ki details".',
+    );
   }
 
   void _sendMessage() {
