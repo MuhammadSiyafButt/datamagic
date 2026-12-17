@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -54,14 +55,16 @@ class _ChatScreenState extends State<ChatScreen> {
     if (widget.datasetId == null || _uid == null) {
       setState(() {
         _isLoading = false;
-        _loadError = 'Dataset not available.';
+        _loadError = 'Dataset not available. Please log in and try again.';
       });
       return;
     }
 
     try {
-      // Load dataset metadata
-      final dataset = await _repo.getDataset(widget.datasetId!);
+      // Load dataset metadata with timeout
+      final dataset = await _repo.getDataset(widget.datasetId!).timeout(
+        const Duration(seconds: 15),
+      );
       if (dataset == null) {
         setState(() {
           _isLoading = false;
@@ -72,17 +75,26 @@ class _ChatScreenState extends State<ChatScreen> {
 
       _headers = dataset.headers;
 
-      // Load rows
+      // Load rows with timeout
       final rowsStream = _repo.watchRows(widget.datasetId!);
-      // Take first snapshot (non-streaming behavior via single listen)
-      final snapshot = await rowsStream.first;
+      final snapshot = await rowsStream.first.timeout(
+        const Duration(seconds: 15),
+      );
       _rows = snapshot;
 
       // Compute stats
       _stats = DatasetStatsService.compute(_headers, _rows);
 
+      if (!mounted) return;
       setState(() => _isLoading = false);
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Data load timed out. Please check your internet connection and try again.';
+      });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
         _loadError = 'Data load nahi ho saka: $e';
