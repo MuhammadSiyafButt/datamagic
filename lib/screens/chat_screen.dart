@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:datamagic_lite/data/app_state.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:datamagic_lite/data/dataset_repository.dart';
 import 'package:datamagic_lite/data/dataset_stats.dart';
 import 'package:datamagic_lite/theme/app_style.dart';
@@ -37,8 +38,12 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _loadError;
 
   final DatasetRepository _repo = DatasetRepository();
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  String? get _uid => AppProvider.of(context).auth.currentUser?.uid;
+  CollectionReference<Map<String, dynamic>> get _datasetsCollection =>
+      _firestore.collection('datasets');
+
+  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
 
   @override
   void initState() {
@@ -78,12 +83,29 @@ class _ChatScreenState extends State<ChatScreen> {
 
       _headers = dataset.headers;
 
-      // Load rows with timeout - use limit to avoid large payloads
-      final rowsStream = _repo.watchRows(widget.datasetId!);
-      final snapshot = await rowsStream.first.timeout(
-        const Duration(seconds: 15),
-      );
-      _rows = snapshot;
+      // Load rows using direct get() instead of stream for reliability
+      final rowsRef =
+          _datasetsCollection.doc(widget.datasetId!).collection('rows');
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      try {
+        snapshot = await rowsRef.orderBy('position').get().timeout(
+              const Duration(seconds: 15),
+            );
+      } catch (_) {
+        // Fallback if orderBy/index fails
+        snapshot = await rowsRef.get().timeout(
+              const Duration(seconds: 15),
+            );
+      }
+      _rows = snapshot.docs.map((doc) {
+        final data = doc.data();
+        return <String, dynamic>{
+          ...Map<String, dynamic>.from(data['values'] ?? {}),
+          '_position': (data['position'] as num?)?.toInt() ?? 0,
+        };
+      }).toList()
+        ..sort((a, b) =>
+            ((a['_position'] as int?) ?? 0).compareTo((b['_position'] as int?) ?? 0));
 
       // Compute stats
       _stats = DatasetStatsService.compute(_headers, _rows);

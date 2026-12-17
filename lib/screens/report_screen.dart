@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -34,6 +36,7 @@ class ReportScreen extends StatefulWidget {
 
 class _ReportScreenState extends State<ReportScreen> {
   final DatasetRepository _repo = DatasetRepository();
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   List<Map<String, dynamic>> _rows = [];
   List<String> _headers = [];
@@ -50,27 +53,54 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Future<void> _loadDataset() async {
     try {
-      final dataset = await _repo.getDataset(widget.datasetId);
+      final dataset = await _repo.getDataset(widget.datasetId).timeout(
+            const Duration(seconds: 15),
+          );
       if (dataset == null) {
         if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Dataset not found.'),
+            backgroundColor: kErrorColor,
+          ),
+        );
         return;
       }
 
       _headers = dataset.headers;
-      final snapshot = await _repo.watchRows(widget.datasetId).first;
-      _rows = snapshot;
+      final rowsRef = _firestore.collection('datasets').doc(widget.datasetId).collection('rows');
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      try {
+        snapshot = await rowsRef.orderBy('position').get().timeout(const Duration(seconds: 15));
+      } catch (_) {
+        snapshot = await rowsRef.get().timeout(const Duration(seconds: 15));
+      }
+      _rows = snapshot.docs.map((doc) {
+        final data = doc.data();
+        return <String, dynamic>{
+          ...Map<String, dynamic>.from(data['values'] ?? {}),
+          '_position': (data['position'] as num?)?.toInt() ?? 0,
+        };
+      }).toList()
+        ..sort((a, b) => ((a['_position'] as int?) ?? 0).compareTo((b['_position'] as int?) ?? 0));
+
       _stats = DatasetStatsService.compute(_headers, _rows);
 
       if (!mounted) return;
       setState(() => _isLoading = false);
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Data load timed out. Internet/rules check karein.'),
+          backgroundColor: kErrorColor,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Data load nahi ho saka: $e'),

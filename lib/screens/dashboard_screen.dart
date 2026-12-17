@@ -101,9 +101,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
               final stats = DatasetStatsService.compute(dataset.headers, rows);
 
-              // Default X/Y columns on first build.
+              // Default X/Y columns on first build (prefer meaningful categorical, not IDs).
               if (_xColumn == null && dataset.headers.isNotEmpty) {
-                _xColumn = dataset.headers.first;
+                final goodCat = stats.categoricalColumns.where((c) {
+                  final n = c.categoryCounts.length;
+                  final name = c.name.toLowerCase();
+                  final looksLikeId = name == 'id' ||
+                      name.endsWith('_id') ||
+                      name.endsWith(' id') ||
+                      name.contains('student_id') ||
+                      name.contains('roll') ||
+                      name.contains('code') ||
+                      name.contains('sr');
+                  return n >= 2 && n <= 20 && !looksLikeId;
+                }).toList();
+                if (goodCat.isNotEmpty) {
+                  _xColumn = goodCat.first.name;
+                } else {
+                  final anyCat = stats.categoricalColumns
+                      .where((c) => c.categoryCounts.length >= 2 && c.categoryCounts.length <= 30)
+                      .toList();
+                  _xColumn = anyCat.isNotEmpty
+                      ? anyCat.first.name
+                      : (stats.categoricalColumns.isNotEmpty
+                          ? stats.categoricalColumns.first.name
+                          : dataset.headers.first);
+                }
               }
               if (_yColumn == null && stats.numericColumns.isNotEmpty) {
                 _yColumn = stats.numericColumns.first.name;
@@ -698,44 +721,53 @@ class _CategoricalChart extends StatelessWidget {
     }
 
     final total = entries.fold<int>(0, (sum, e) => sum + e.value);
+    // Limit to top 8 slices for readability; group rest as "Others"
+    final displayEntries = <MapEntry<String, int>>[];
+    const maxSlices = 8;
+    if (entries.length <= maxSlices) {
+      displayEntries.addAll(entries);
+    } else {
+      displayEntries.addAll(entries.take(maxSlices));
+      final others = entries.skip(maxSlices).fold<int>(0, (s, e) => s + e.value);
+      displayEntries.add(MapEntry('Others', others));
+    }
+
     final topEntry = entries.first;
     final topPct = (topEntry.value / total * 100).toStringAsFixed(1);
     final isDoughnut = chartType == 'Doughnut';
     final screenWidth = MediaQuery.of(context).size.width;
-    final chartSize = (screenWidth - 60).clamp(200.0, 320.0);
+    final chartSize = (screenWidth - 60).clamp(170.0, 240.0);
 
     return ChartCard(
       title: '$chartType chart — $xColumn',
       subtitle: 'Record count per category (total ${formatInt(total)}).',
-      child: SizedBox(
-        height: chartSize + 40,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: chartSize,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  PieChart(
-                    PieChartData(
-                      startDegreeOffset: -90,
-                      sectionsSpace: isDoughnut ? 4 : 2,
-                      centerSpaceRadius: isDoughnut ? 60 : 0,
-                      borderData: FlBorderData(show: false),
-                      pieTouchData: PieTouchData(
-                        touchCallback: (_, __) {},
-                      ),
-                      sections: [
-                        for (var i = 0; i < entries.length; i++)
-                          PieChartSectionData(
-                            value: entries[i].value.toDouble(),
-                            color: kChartPalette[i % kChartPalette.length],
-                            showTitle: false,
-                            radius: 26,
-                          ),
-                      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: chartSize + 30,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    startDegreeOffset: -90,
+                    sectionsSpace: isDoughnut ? 4 : 2,
+                    centerSpaceRadius: isDoughnut ? 50 : 0,
+                    borderData: FlBorderData(show: false),
+                    pieTouchData: PieTouchData(
+                      touchCallback: (_, __) {},
                     ),
+                    sections: [
+                      for (var i = 0; i < displayEntries.length; i++)
+                        PieChartSectionData(
+                          value: displayEntries[i].value.toDouble(),
+                          color: kChartPalette[i % kChartPalette.length],
+                          showTitle: false,
+                          radius: isDoughnut ? 34 : 44,
+                        ),
+                    ],
+                  ),
                   ),
                   if (isDoughnut)
                     Column(
@@ -745,7 +777,7 @@ class _CategoricalChart extends StatelessWidget {
                           formatInt(total),
                           style: const TextStyle(
                             fontFamily: kFontFamily,
-                            fontSize: 18,
+                            fontSize: 16,
                             fontWeight: FontWeight.w700,
                             color: kTextPrimaryColor,
                           ),
@@ -760,10 +792,10 @@ class _CategoricalChart extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             // Summary text below chart
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: kPrimaryLight,
                 borderRadius: BorderRadius.circular(10),
@@ -775,14 +807,16 @@ class _CategoricalChart extends StatelessWidget {
                     children: [
                       const Icon(
                         Icons.info_outline_rounded,
-                        size: 16,
+                        size: 14,
                         color: kPrimaryColor,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Summary: Top category is "${topEntry.key}" with ${topEntry.value} records (${topPct}%). Total ${entries.length} categories found.',
-                          style: kCaptionStyle.copyWith(fontSize: 11.5),
+                          entries.length > displayEntries.length
+                              ? 'Summary: Top category is "${topEntry.key}" with ${topEntry.value} records (${topPct}%). Showing top ${displayEntries.length - 1} of ${entries.length} categories (rest grouped as Others).'
+                              : 'Summary: Top category is "${topEntry.key}" with ${topEntry.value} records (${topPct}%). Total ${entries.length} categories found.',
+                          style: kCaptionStyle.copyWith(fontSize: 11),
                         ),
                       ),
                     ],
@@ -792,16 +826,16 @@ class _CategoricalChart extends StatelessWidget {
             ),
           ],
         ),
-      ),
       footer: Wrap(
         spacing: 12,
         runSpacing: 8,
         children: [
-          for (var i = 0; i < entries.length && i < 8; i++)
+          for (var i = 0; i < displayEntries.length; i++)
             _ChartLegendItem(
               color: kChartPalette[i % kChartPalette.length],
-              label: entries[i].key,
-              value: '${entries[i].value} (${(entries[i].value / total * 100).toStringAsFixed(1)}%)',
+              label: displayEntries[i].key,
+              value:
+                  '${displayEntries[i].value} (${(displayEntries[i].value / total * 100).toStringAsFixed(1)}%)',
             ),
         ],
       ),
@@ -849,7 +883,7 @@ class _ValueChart extends StatelessWidget {
     final topEntry = points.first;
     final topPct = (topEntry.value / maxValue * 100).toStringAsFixed(1);
     final screenWidth = MediaQuery.of(context).size.width;
-    final chartHeight = (screenWidth - 60) * 0.55;
+    final chartHeight = (screenWidth - 50) * 0.45;
 
     return ChartCard(
       title: '$chartType chart',
@@ -860,14 +894,12 @@ class _ValueChart extends StatelessWidget {
         text: 'Top: ${points.first.label}',
         color: kPrimaryColor,
       ),
-      child: SizedBox(
-        height: chartHeight + 70,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: chartHeight,
-              child: BarChart(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: chartHeight,
+            child: BarChart(
                 BarChartData(
                   alignment: BarChartAlignment.spaceAround,
                   minY: 0,
@@ -1009,8 +1041,7 @@ class _ValueChart extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -1066,14 +1097,12 @@ class _LineChartRenderer extends StatelessWidget {
         text: 'Max: ${maxY.toStringAsFixed(0)}',
         color: kAccentColor,
       ),
-      child: SizedBox(
-        height: chartHeight + 70,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: chartHeight,
-              child: LineChart(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: chartHeight,
+            child: LineChart(
                 LineChartData(
                   minX: 0,
                   maxX: maxX.clamp(0, double.infinity).toDouble(),
@@ -1215,8 +1244,7 @@ class _LineChartRenderer extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 
