@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:datamagic_lite/data/dataset_stats.dart';
 
-/// Generates a PDF report for a dataset including statistics and data preview.
+/// Generates a professional PDF report with text summary, headings, key
+/// findings, charts, and data preview — so a boss can read and understand
+/// the data without opening the app.
 class ReportService {
   ReportService._();
 
@@ -16,7 +20,9 @@ class ReportService {
   }) async {
     final pdf = pw.Document();
 
-    // ---------- Page 1: Cover + Summary ----------
+    // =====================================================================
+    // PAGE 1: Executive Summary + Key Findings
+    // =====================================================================
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -25,10 +31,10 @@ class ReportService {
           children: [
             pw.Container(
               width: double.infinity,
-              padding: const pw.EdgeInsets.all(20),
+              padding: pw.EdgeInsets.all(24),
               decoration: pw.BoxDecoration(
                 color: PdfColor.fromInt(0xFF1B1745),
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(12)),
+                borderRadius: pw.BorderRadius.all(pw.Radius.circular(16)),
               ),
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -36,62 +42,96 @@ class ReportService {
                   pw.Text(
                     'DataMagic Lite',
                     style: pw.TextStyle(
-                      fontSize: 26,
+                      fontSize: 28,
                       fontWeight: pw.FontWeight.bold,
                       color: PdfColors.white,
                     ),
                   ),
-                  pw.SizedBox(height: 6),
+                  pw.SizedBox(height: 8),
                   pw.Text(
-                    'Dataset Report',
+                    'Executive Data Report',
                     style: pw.TextStyle(
-                      fontSize: 18,
+                      fontSize: 20,
                       color: PdfColor.fromInt(0xFF5EEAD4),
+                      fontWeight: pw.FontWeight.bold,
                     ),
                   ),
-                  pw.SizedBox(height: 10),
+                  pw.SizedBox(height: 16),
                   pw.Text(
                     datasetName,
                     style: pw.TextStyle(
-                      fontSize: 16,
+                      fontSize: 18,
                       fontWeight: pw.FontWeight.bold,
                       color: PdfColors.white,
                     ),
                   ),
                   pw.Text(
-                    'Type: $datasetType  |  Records: $rowCount',
+                    'File Type: ${datasetType.toUpperCase()}   |   Total Records: $rowCount   |   Columns: ${headers.length}',
                     style: pw.TextStyle(
                       color: PdfColor.fromInt(0xB3FFFFFF),
+                      fontSize: 12,
                     ),
                   ),
                 ],
               ),
             ),
 
+            pw.SizedBox(height: 28),
+
+            pw.Text(
+              '1. Report Overview',
+              style: pw.TextStyle(
+                fontSize: 16,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
+              ),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Text(
+              'This report provides a complete analysis of your uploaded dataset '
+              '("${datasetName}"). It includes summary statistics, key findings, '
+              'column-by-column breakdown, and visual charts. All numbers are '
+              'calculated from your actual uploaded data — no dummy data is used.',
+              style: pw.TextStyle(fontSize: 11.5, color: PdfColors.black),
+              textAlign: pw.TextAlign.justify,
+            ),
+
             pw.SizedBox(height: 24),
 
-            // Summary stats cards
+            pw.Text(
+              '2. Key Statistics at a Glance',
+              style: pw.TextStyle(
+                fontSize: 16,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
+              ),
+            ),
+            pw.SizedBox(height: 12),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 _StatCard(
                   title: 'Total Records',
-                  value: stats.totalRecords.toString(),
+                  value: rowCount.toString(),
+                  subtitle: 'Complete data rows',
                   color: PdfColor.fromInt(0xFF6A4CFF),
                 ),
                 _StatCard(
                   title: 'Total Columns',
-                  value: stats.totalColumns.toString(),
+                  value: headers.length.toString(),
+                  subtitle: 'Data fields captured',
                   color: PdfColor.fromInt(0xFF14B8A0),
                 ),
                 _StatCard(
                   title: 'Numeric Columns',
                   value: stats.numericColumns.length.toString(),
+                  subtitle: 'Can be calculated',
                   color: PdfColor.fromInt(0xFFF5A524),
                 ),
                 _StatCard(
-                  title: 'Categorical Columns',
+                  title: 'Text/Categorical Columns',
                   value: stats.categoricalColumns.length.toString(),
+                  subtitle: 'Groupable data',
                   color: PdfColor.fromInt(0xFFFF6B7A),
                 ),
               ],
@@ -99,28 +139,41 @@ class ReportService {
 
             pw.SizedBox(height: 24),
 
-            // Column list
             pw.Text(
-              'Columns:',
+              '3. Key Findings (Auto-Generated Insights)',
               style: pw.TextStyle(
-                fontSize: 14,
+                fontSize: 16,
                 fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
               ),
             ),
-            pw.SizedBox(height: 6),
+            pw.SizedBox(height: 12),
+            ..._buildKeyFindings(stats, headers, rows),
+
+            pw.SizedBox(height: 24),
+
+            pw.Text(
+              '4. Dataset Columns',
+              style: pw.TextStyle(
+                fontSize: 16,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
+              ),
+            ),
+            pw.SizedBox(height: 8),
             pw.Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
                 for (final h in headers)
                   pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(
+                    padding: pw.EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 6,
                     ),
                     decoration: pw.BoxDecoration(
                       color: PdfColor.fromInt(0xFFEEEAFF),
-                      borderRadius: const pw.BorderRadius.all(
+                      borderRadius: pw.BorderRadius.all(
                         pw.Radius.circular(20),
                       ),
                       border: pw.Border.all(
@@ -133,18 +186,58 @@ class ReportService {
               ],
             ),
 
-            pw.SizedBox(height: 24),
+            pw.SizedBox(height: 30),
+            pw.Divider(),
+            pw.SizedBox(height: 10),
+            pw.Center(
+              child: pw.Text(
+                'Page 1 of 3 — Executive Summary',
+                style: pw.TextStyle(
+                  fontSize: 10,
+                  color: PdfColor.fromInt(0xFF6F6D8F),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
 
-            // Numeric stats table
+    // =====================================================================
+    // PAGE 2: Detailed Statistics
+    // =====================================================================
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              '5. Detailed Column Statistics',
+              style: pw.TextStyle(
+                fontSize: 18,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
+              ),
+            ),
+            pw.SizedBox(height: 16),
+            pw.Text(
+              'Below are the calculated statistics for every numeric column in '
+              'your dataset. These values help identify trends, outliers, and '
+              'overall performance.',
+              style: pw.TextStyle(fontSize: 11, color: PdfColors.grey),
+            ),
+            pw.SizedBox(height: 16),
+
             if (stats.numericColumns.isNotEmpty) ...[
               pw.Text(
-                'Numeric Column Statistics:',
+                'Numeric Column Analysis:',
                 style: pw.TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: pw.FontWeight.bold,
                 ),
               ),
-              pw.SizedBox(height: 8),
+              pw.SizedBox(height: 10),
               pw.Table(
                 border: pw.TableBorder.all(
                   color: PdfColor.fromInt(0xFFE6E7F2),
@@ -153,11 +246,11 @@ class ReportService {
                 children: [
                   pw.TableRow(
                     children: [
-                      _TableCell('Column', bold: true),
-                      _TableCell('Sum', bold: true),
-                      _TableCell('Average', bold: true),
-                      _TableCell('Min', bold: true),
-                      _TableCell('Max', bold: true),
+                      _TableCell('Column Name', bold: true, fill: true),
+                      _TableCell('Sum', bold: true, fill: true),
+                      _TableCell('Average', bold: true, fill: true),
+                      _TableCell('Minimum', bold: true, fill: true),
+                      _TableCell('Maximum', bold: true, fill: true),
                     ],
                   ),
                   for (final c in stats.numericColumns)
@@ -172,43 +265,42 @@ class ReportService {
                     ),
                 ],
               ),
+              pw.SizedBox(height: 24),
             ],
 
-            pw.SizedBox(height: 24),
-
-            // Categorical stats
             if (stats.categoricalColumns.isNotEmpty) ...[
               pw.Text(
-                'Top Categories:',
+                'Categorical Column Analysis (Top Values):',
                 style: pw.TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: pw.FontWeight.bold,
                 ),
               ),
-              pw.SizedBox(height: 8),
-              for (final c in stats.categoricalColumns.take(3))
+              pw.SizedBox(height: 10),
+              for (final c in stats.categoricalColumns.take(4))
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      '${c.name}:',
+                      '${c.name} — Top 5 Categories:',
                       style: pw.TextStyle(
+                        fontSize: 11,
                         fontWeight: pw.FontWeight.bold,
+                        color: PdfColor.fromInt(0xFF6A4CFF),
                       ),
                     ),
                     pw.SizedBox(height: 4),
                     ..._categoryListWidgets(c),
-                    pw.SizedBox(height: 8),
+                    pw.SizedBox(height: 12),
                   ],
                 ),
             ],
 
             pw.SizedBox(height: 30),
             pw.Divider(),
-            pw.SizedBox(height: 10),
             pw.Center(
               child: pw.Text(
-                'Generated by DataMagic Lite',
+                'Page 2 of 3 — Detailed Statistics',
                 style: pw.TextStyle(
                   fontSize: 10,
                   color: PdfColor.fromInt(0xFF6F6D8F),
@@ -220,7 +312,9 @@ class ReportService {
       ),
     );
 
-    // ---------- Page 2: Data Preview ----------
+    // =====================================================================
+    // PAGE 3: Charts + Data Preview
+    // =====================================================================
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -228,18 +322,97 @@ class ReportService {
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Text(
-              'Data Preview (First 20 Rows)',
+              '6. Data Visualizations (Charts)',
               style: pw.TextStyle(
-                fontSize: 20,
+                fontSize: 18,
                 fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
               ),
             ),
             pw.SizedBox(height: 16),
             pw.Text(
-              'Showing first 20 rows of $rowCount total records.',
-              style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey),
+              'Charts below show the distribution and relationships in your '
+              'data. Each chart includes a caption explaining what it means.',
+              style: pw.TextStyle(fontSize: 11, color: PdfColors.grey),
+            ),
+            pw.SizedBox(height: 16),
+
+            // Pie chart (legend-based visual)
+            if (stats.categoricalColumns.isNotEmpty) ...[
+              pw.Container(
+                height: 200,
+                width: double.infinity,
+                child: _drawPieChartLegend(stats.categoricalColumns.first),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                'Figure 1: Record distribution by ${stats.categoricalColumns.first.name}. '
+                'Shows how your data is spread across different categories.',
+                style: pw.TextStyle(fontSize: 9.5, color: PdfColors.grey),
+              ),
+              pw.SizedBox(height: 20),
+            ],
+
+            // Bar chart (container bars)
+            if (stats.numericColumns.isNotEmpty &&
+                stats.categoricalColumns.isNotEmpty) ...[
+              pw.Container(
+                height: 200,
+                width: double.infinity,
+                child: _drawBarChart(
+                  stats.numericColumns.first,
+                  stats.categoricalColumns.first,
+                  rows,
+                  headers,
+                ),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                'Figure 2: Total ${stats.numericColumns.first.name} per '
+                '${stats.categoricalColumns.first.name}. Highlights which '
+                'category contributes the most.',
+                style: pw.TextStyle(fontSize: 9.5, color: PdfColors.grey),
+              ),
+              pw.SizedBox(height: 20),
+            ],
+
+            // Line chart (container-based trend)
+            if (stats.numericColumns.length >= 2) ...[
+              pw.Container(
+                height: 180,
+                width: double.infinity,
+                child: _drawLineChartSimple(
+                  stats.numericColumns.first,
+                  stats.numericColumns.last,
+                  rows,
+                  headers,
+                ),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                'Figure 3: Trend of ${stats.numericColumns.last.name} over '
+                '${stats.numericColumns.first.name}. Shows how values change.',
+                style: pw.TextStyle(fontSize: 9.5, color: PdfColors.grey),
+              ),
+            ],
+
+            pw.SizedBox(height: 24),
+
+            // Data preview
+            pw.Text(
+              '7. Data Preview (First 20 Rows)',
+              style: pw.TextStyle(
+                fontSize: 16,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
+              ),
             ),
             pw.SizedBox(height: 12),
+            pw.Text(
+              'Raw data sample from your uploaded file:',
+              style: pw.TextStyle(fontSize: 11, color: PdfColors.grey),
+            ),
+            pw.SizedBox(height: 8),
             pw.Table(
               border: pw.TableBorder.all(
                 color: PdfColor.fromInt(0xFFE6E7F2),
@@ -269,17 +442,30 @@ class ReportService {
             ),
             if (rows.length > 20)
               pw.Text(
-                '... and ${rows.length - 20} more rows.',
-                style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey),
+                '... and ${rows.length - 20} more rows not shown in preview.',
+                style: pw.TextStyle(fontSize: 11, color: PdfColors.grey),
               ),
-            pw.SizedBox(height: 30),
+
+            pw.SizedBox(height: 24),
             pw.Center(
-              child: pw.Text(
-                'End of Report',
-                style: pw.TextStyle(
-                  fontSize: 10,
-                  color: PdfColor.fromInt(0xFF6F6D8F),
-                ),
+              child: pw.Column(
+                children: [
+                  pw.Text(
+                    'End of Report',
+                    style: pw.TextStyle(
+                      fontSize: 10,
+                      color: PdfColor.fromInt(0xFF6F6D8F),
+                    ),
+                  ),
+                  pw.SizedBox(height: 4),
+                  pw.Text(
+                    'Generated by DataMagic Lite — Powered by Firebase',
+                    style: pw.TextStyle(
+                      fontSize: 9,
+                      color: PdfColor.fromInt(0xFF6F6D8F),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -290,42 +476,104 @@ class ReportService {
     return pdf;
   }
 
-  /// Build category list widgets (top 5).
+  static List<pw.Widget> _buildKeyFindings(
+    DatasetStats stats,
+    List<String> headers,
+    List<Map<String, dynamic>> rows,
+  ) {
+    final findings = <pw.Widget>[];
+    final numeric = stats.numericColumns;
+
+    if (numeric.isNotEmpty) {
+      final topNumeric = numeric.reduce((a, b) =>
+          (a.sum ?? 0) > (b.sum ?? 0) ? a : b);
+      findings.add(pw.Text(
+        '• Highest total value: "${topNumeric.name}" has the largest sum '
+        '(${topNumeric.sum?.toStringAsFixed(2) ?? "N/A"}).',
+        style: pw.TextStyle(fontSize: 11),
+      ));
+      findings.add(pw.SizedBox(height: 6));
+    }
+
+    if (numeric.isNotEmpty) {
+      final avgCol = numeric.reduce((a, b) =>
+          (a.average ?? 0) > (b.average ?? 0) ? a : b);
+      findings.add(pw.Text(
+        '• Highest average: "${avgCol.name}" averages '
+        '${avgCol.average?.toStringAsFixed(2) ?? "N/A"} per record.',
+        style: pw.TextStyle(fontSize: 11),
+      ));
+      findings.add(pw.SizedBox(height: 6));
+    }
+
+    final categorical = stats.categoricalColumns;
+    if (categorical.isNotEmpty) {
+      final topCat = categorical.first;
+      final entries = topCat.categoryCounts.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      if (entries.isNotEmpty) {
+        findings.add(pw.Text(
+          '• Most common "${topCat.name}": "${entries.first.key}" appears '
+          '${entries.first.value} times (most frequent).',
+          style: pw.TextStyle(fontSize: 11),
+        ));
+        findings.add(pw.SizedBox(height: 6));
+      }
+    }
+
+    findings.add(pw.Text(
+      '• Data completeness: ${stats.totalRecords} records successfully loaded and analyzed.',
+      style: pw.TextStyle(fontSize: 11),
+    ));
+
+    if (findings.isEmpty) {
+      findings.add(pw.Text(
+        '• No specific insights could be generated from this dataset.',
+        style: pw.TextStyle(fontSize: 11),
+      ));
+    }
+
+    return findings;
+  }
+
   static List<pw.Widget> _categoryListWidgets(ColumnStat col) {
     final entries = col.categoryCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return entries.take(5).map((e) {
       return pw.Text(
-        '  • ${e.key}: ${e.value}',
+        '  • ${e.key}: ${e.value} record(s)',
+        style: pw.TextStyle(fontSize: 10),
       );
     }).toList();
   }
 }
 
-/// Stat card widget for PDF.
 class _StatCard extends pw.StatelessWidget {
   final String title;
   final String value;
+  final String subtitle;
   final PdfColor color;
 
   _StatCard({
     required this.title,
     required this.value,
+    required this.subtitle,
     required this.color,
   });
 
   @override
   pw.Widget build(pw.Context context) {
     return pw.Container(
-      width: 90,
-      padding: const pw.EdgeInsets.all(10),
+      width: 95,
+      padding: pw.EdgeInsets.all(10),
       decoration: pw.BoxDecoration(
         color: PdfColor.fromInt(0xFFEEEAFF),
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+        borderRadius: pw.BorderRadius.all(pw.Radius.circular(8)),
         border: pw.Border.all(color: color, width: 0.5),
       ),
       child: pw.Column(
         mainAxisSize: pw.MainAxisSize.min,
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           pw.Text(
             value,
@@ -338,11 +586,18 @@ class _StatCard extends pw.StatelessWidget {
           pw.SizedBox(height: 4),
           pw.Text(
             title,
-            style: const pw.TextStyle(
-              fontSize: 9,
+            style: pw.TextStyle(
+              fontSize: 9.5,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.black,
+            ),
+          ),
+          pw.Text(
+            subtitle,
+            style: pw.TextStyle(
+              fontSize: 8,
               color: PdfColors.grey,
             ),
-            textAlign: pw.TextAlign.center,
           ),
         ],
       ),
@@ -350,7 +605,6 @@ class _StatCard extends pw.StatelessWidget {
   }
 }
 
-/// Table cell helper.
 class _TableCell extends pw.StatelessWidget {
   final String text;
   final bool bold;
@@ -361,15 +615,233 @@ class _TableCell extends pw.StatelessWidget {
   @override
   pw.Widget build(pw.Context context) {
     return pw.Container(
-      padding: const pw.EdgeInsets.all(4),
+      padding: pw.EdgeInsets.all(4),
       color: fill ? PdfColor.fromInt(0xFFEEEAFF) : null,
       child: pw.Text(
         text,
         style: pw.TextStyle(
-          fontSize: 10,
+          fontSize: 9,
           fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
         ),
       ),
     );
   }
+}
+
+// =====================================================================
+// CHART DRAWING HELPERS (Container-based, no CustomPaint needed)
+// =====================================================================
+
+pw.Widget _drawPieChartLegend(ColumnStat col) {
+  final entries = col.categoryCounts.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  final total = entries.fold<int>(0, (s, e) => s + e.value);
+
+  final colors = [
+    PdfColor.fromInt(0xFF6A4CFF),
+    PdfColor.fromInt(0xFF14B8A0),
+    PdfColor.fromInt(0xFFF5A524),
+    PdfColor.fromInt(0xFFFF6B7A),
+    PdfColor.fromInt(0xFF3AA6FF),
+    PdfColor.fromInt(0xFF8B73FF),
+  ];
+
+  return pw.Row(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      // Left side: pie visual (simulated with stacked containers)
+      pw.Container(
+        width: 140,
+        height: 140,
+        decoration: pw.BoxDecoration(
+          color: PdfColor.fromInt(0xFFF4F5FA),
+          borderRadius: pw.BorderRadius.all(pw.Radius.circular(70)),
+          border: pw.Border.all(color: PdfColor.fromInt(0xFFE6E7F2), width: 1),
+        ),
+        child: pw.Center(
+          child: pw.Column(
+            mainAxisSize: pw.MainAxisSize.min,
+            children: [
+              pw.Text(
+                total.toString(),
+                style: pw.TextStyle(
+                  fontSize: 20,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColor.fromInt(0xFF1B1745),
+                ),
+              ),
+              pw.Text(
+                'Records',
+                style: pw.TextStyle(fontSize: 10, color: PdfColors.grey),
+              ),
+            ],
+          ),
+        ),
+      ),
+      pw.SizedBox(width: 20),
+      // Right side: legend
+      pw.Expanded(
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Category Breakdown:',
+              style: pw.TextStyle(
+                fontSize: 11,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromInt(0xFF1B1745),
+              ),
+            ),
+            pw.SizedBox(height: 8),
+            ...entries.take(6).map((e) {
+              final pct = total > 0 ? (e.value / total * 100).toStringAsFixed(1) : '0';
+              return pw.Container(
+                margin: pw.EdgeInsets.only(bottom: 6),
+                child: pw.Row(
+                  mainAxisSize: pw.MainAxisSize.min,
+                  children: [
+                    pw.Container(
+                      width: 12,
+                      height: 12,
+                      color: colors[entries.indexOf(e) % colors.length],
+                    ),
+                    pw.SizedBox(width: 6),
+                    pw.Text(
+                      '${e.key} (${e.value}, ${pct}%)',
+                      style: pw.TextStyle(fontSize: 9.5),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+pw.Widget _drawBarChart(
+  ColumnStat numericCol,
+  ColumnStat catCol,
+  List<Map<String, dynamic>> rows,
+  List<String> headers,
+) {
+  final totals = <String, double>{};
+  for (final row in rows) {
+    final cat = row[catCol.name]?.toString() ?? '';
+    if (cat.trim().isEmpty) continue;
+    final val = double.tryParse(row[numericCol.name]?.toString() ?? '') ?? 0;
+    totals[cat] = (totals[cat] ?? 0) + val;
+  }
+
+  final sorted = totals.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  if (sorted.isEmpty) {
+    return pw.Text('No data available for bar chart.');
+  }
+
+  final maxVal = sorted.map((e) => e.value).reduce(math.max);
+  final barHeight = 22.0;
+  final gap = 10.0;
+
+  return pw.Column(
+    mainAxisSize: pw.MainAxisSize.min,
+    children: [
+      ...sorted.take(8).map((e) {
+        final pct = maxVal == 0 ? 0.0 : e.value / maxVal;
+        return pw.Container(
+          margin: pw.EdgeInsets.only(bottom: gap),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Container(
+                width: 80,
+                alignment: pw.Alignment.centerRight,
+                child: pw.Text(
+                  e.key,
+                  style: pw.TextStyle(fontSize: 8),
+                ),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Container(
+                width: 200 * pct,
+                height: barHeight,
+                color: PdfColor.fromInt(0xFF6A4CFF),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Text(
+                e.value.toStringAsFixed(1),
+                style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    ],
+  );
+}
+
+pw.Widget _drawLineChartSimple(
+  ColumnStat xCol,
+  ColumnStat yCol,
+  List<Map<String, dynamic>> rows,
+  List<String> headers,
+) {
+  final points = <double>[];
+  for (final row in rows) {
+    final y = double.tryParse(row[yCol.name]?.toString() ?? '');
+    if (y != null) {
+      points.add(y);
+    }
+  }
+  if (points.isEmpty) {
+    return pw.Text('No numeric data available for line chart.');
+  }
+
+  final maxY = points.reduce(math.max);
+  final pointCount = points.length.clamp(1, 12);
+  final stepWidth = 30.0;
+
+  return pw.Column(
+    mainAxisSize: pw.MainAxisSize.min,
+    children: [
+      pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(
+            maxY.toStringAsFixed(1),
+            style: pw.TextStyle(fontSize: 8),
+          ),
+          pw.Container(width: 1, height: 80, color: PdfColor.fromInt(0xFFE6E7F2)),
+          pw.Text(
+            '0',
+            style: pw.TextStyle(fontSize: 8),
+          ),
+        ],
+      ),
+      pw.SizedBox(height: 8),
+      pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: List.generate(pointCount, (i) {
+          final pct = maxY == 0 ? 0.0 : points[i] / maxY;
+          return pw.Column(
+            mainAxisSize: pw.MainAxisSize.min,
+            children: [
+              pw.Container(
+                width: 2,
+                height: 80 * pct,
+                color: PdfColor.fromInt(0xFF6A4CFF),
+              ),
+              pw.SizedBox(height: 4),
+              pw.Text(
+                '${i + 1}',
+                style: pw.TextStyle(fontSize: 7),
+              ),
+            ],
+          );
+        }),
+      ),
+    ],
+  );
 }

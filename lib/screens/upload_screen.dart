@@ -53,7 +53,10 @@ class _UploadScreenState extends State<UploadScreen> {
       }
       final parsed = SpreadsheetParser.parse(file.name, bytes);
       if (parsed.rows.isEmpty) {
-        throw const FormatException('The file has headers but no data rows.');
+        throw const FormatException(
+          'File mein sirf headers hain, koi data rows nahi hain. '
+          'Please upload a CSV/Excel file jisme asli data ho (headers ke neeche rows hon).',
+        );
       }
       final ownerId = _uid;
       if (ownerId == null) {
