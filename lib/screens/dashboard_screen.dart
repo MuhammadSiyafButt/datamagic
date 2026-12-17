@@ -15,7 +15,11 @@ import 'package:datamagic_lite/widgets/empty_state.dart';
 import 'package:datamagic_lite/widgets/logo_mark.dart';
 import 'package:datamagic_lite/widgets/primary_button.dart';
 
-const List<String> kChartTypes = ['Pie', 'Doughnut', 'Bar', 'Column', 'Line'];
+const List<String> kChartTypes = [
+  'Pie', 'Doughnut', 'Bar', 'Column', 'Horizontal Bar', 'Line', 'Area',
+  'Scatter', 'Bubble', 'Histogram', 'Box Plot', 'Radar', 'Heatmap',
+  'Pareto', 'Waterfall', 'Funnel', 'Treemap', 'Stacked Bar'
+];
 
 /// Dynamic dashboard built from the user's actual uploaded data.
 ///
@@ -662,27 +666,35 @@ class _ChartRenderer extends StatelessWidget {
     switch (chartType) {
       case 'Pie':
       case 'Doughnut':
-        return _CategoricalChart(
-          chartType: chartType,
-          xColumn: xColumn!,
-          rows: rows,
-        );
+        return _CategoricalChart(chartType: chartType, xColumn: xColumn!, rows: rows);
       case 'Bar':
       case 'Column':
-        return _ValueChart(
-          chartType: chartType,
-          xColumn: xColumn!,
-          yColumn: yColumn,
-          rows: rows,
-          headers: headers,
-        );
+      case 'Horizontal Bar':
+      case 'Stacked Bar':
+        return _ValueChart(chartType: chartType, xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers);
       case 'Line':
-        return _LineChartRenderer(
-          xColumn: xColumn!,
-          yColumn: yColumn,
-          rows: rows,
-          headers: headers,
-        );
+        return _LineChartRenderer(xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers);
+      case 'Area':
+        return _AreaChartRenderer(xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers);
+      case 'Scatter':
+      case 'Bubble':
+        return _ScatterChartRenderer(xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers, bubble: chartType == 'Bubble');
+      case 'Histogram':
+        return _HistogramChartRenderer(column: yColumn ?? xColumn!, rows: rows);
+      case 'Box Plot':
+        return _BoxPlotRenderer(column: yColumn ?? xColumn!, rows: rows, stats: stats);
+      case 'Heatmap':
+        return _HeatmapRenderer(rows: rows, stats: stats);
+      case 'Radar':
+        return _RadarRenderer(xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers);
+      case 'Pareto':
+        return _ParetoRenderer(xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers);
+      case 'Waterfall':
+        return _WaterfallRenderer(xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers);
+      case 'Funnel':
+        return _FunnelRenderer(xColumn: xColumn!, yColumn: yColumn, rows: rows, headers: headers);
+      case 'Treemap':
+        return _TreemapRenderer(xColumn: xColumn!, rows: rows);
       default:
         return const SizedBox.shrink();
     }
@@ -1007,9 +1019,9 @@ class _ValueChart extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            // Summary text below chart
-            Container(
+          const SizedBox(height: 12),
+          // Summary text below chart
+          Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: kPrimaryLight,
@@ -1212,9 +1224,9 @@ class _LineChartRenderer extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            // Summary text below chart
-            Container(
+          const SizedBox(height: 12),
+          // Summary text below chart
+          Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: kPrimaryLight,
@@ -1297,5 +1309,220 @@ class _ChartLegendItem extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+
+class _AreaChartRenderer extends StatelessWidget {
+  final String xColumn;
+  final String? yColumn;
+  final List<Map<String, dynamic>> rows;
+  final List<String> headers;
+  const _AreaChartRenderer({required this.xColumn, required this.yColumn, required this.rows, required this.headers});
+
+  @override
+  Widget build(BuildContext context) {
+    final yCol = yColumn ?? headers.firstWhere((h) => h != xColumn, orElse: () => xColumn);
+    final points = <FlSpot>[];
+    for (var i = 0; i < rows.length; i++) {
+      final y = double.tryParse((rows[i][yCol] ?? '').toString());
+      if (y != null) points.add(FlSpot(i.toDouble(), y));
+    }
+    if (points.isEmpty) {
+      return const EmptyState(icon: Icons.show_chart, title: 'No numeric data', subtitle: 'Pick a numeric Y column for area chart.', button: SizedBox());
+    }
+    final maxY = points.map((p)=>p.y).reduce(math.max);
+    final minY = points.map((p)=>p.y).reduce(math.min);
+    return ChartCard(
+      title: 'Area chart',
+      subtitle: '$yCol over records (area fill).',
+      child: SizedBox(height: 260, child: LineChart(LineChartData(
+        minY: minY > 0 ? 0 : minY,
+        maxY: maxY == 0 ? 1 : maxY * 1.1,
+        gridData: const FlGridData(show: true, drawVerticalLine: false),
+        borderData: FlBorderData(show: false),
+        titlesData: const FlTitlesData(topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)), rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false))),
+        lineBarsData: [LineChartBarData(spots: points, isCurved: true, color: kPrimaryColor, barWidth: 2, dotData: const FlDotData(show: false), belowBarData: BarAreaData(show: true, gradient: LinearGradient(colors: [kPrimaryColor.withValues(alpha:0.35), kPrimaryColor.withValues(alpha:0.02)], begin: Alignment.topCenter, end: Alignment.bottomCenter)))],
+      ))),
+    );
+  }
+}
+
+class _ScatterChartRenderer extends StatelessWidget {
+  final String xColumn;
+  final String? yColumn;
+  final List<Map<String, dynamic>> rows;
+  final List<String> headers;
+  final bool bubble;
+  const _ScatterChartRenderer({required this.xColumn, required this.yColumn, required this.rows, required this.headers, this.bubble=false});
+  @override
+  Widget build(BuildContext context) {
+    final yCol = yColumn ?? headers.firstWhere((h)=>h!=xColumn, orElse: ()=>xColumn);
+    final spots = <ScatterSpot>[];
+    for (final row in rows) {
+      final x = double.tryParse((row[xColumn] ?? '').toString());
+      final y = double.tryParse((row[yCol] ?? '').toString());
+      if (x != null && y != null) {
+        final r = bubble ? (6 + ((y.abs() % 20))).toDouble() : 6.0;
+        spots.add(ScatterSpot(x, y, dotPainter: FlDotCirclePainter(radius: r, color: kPrimaryColor.withValues(alpha:0.7))));
+      }
+    }
+    if (spots.isEmpty) return const EmptyState(icon: Icons.scatter_plot, title: 'No numeric pair data', subtitle: 'Pick numeric X and Y columns.', button: SizedBox());
+    return ChartCard(title: bubble ? 'Bubble chart' : 'Scatter plot', subtitle: '$yCol vs $xColumn (numeric pairs).', child: SizedBox(height: 280, child: ScatterChart(ScatterChartData(scatterSpots: spots.take(200).toList(), gridData: const FlGridData(show: true), borderData: FlBorderData(show: false), titlesData: const FlTitlesData(topTitles: AxisTitles(sideTitles: SideTitles(showTitles:false)), rightTitles: AxisTitles(sideTitles: SideTitles(showTitles:false)))))));
+  }
+}
+
+class _HistogramChartRenderer extends StatelessWidget {
+  final String column; final List<Map<String, dynamic>> rows;
+  const _HistogramChartRenderer({required this.column, required this.rows});
+  @override
+  Widget build(BuildContext context) {
+    final values = rows.map((r)=>double.tryParse((r[column] ?? '').toString())).whereType<double>().toList()..sort();
+    if (values.isEmpty) return const EmptyState(icon: Icons.bar_chart, title:'No numeric data', subtitle:'Pick a numeric column for histogram.', button:SizedBox());
+    final minV = values.first; final maxV = values.last; final bins = 8;
+    final range = (maxV-minV) == 0 ? 1.0 : (maxV-minV);
+    final counts = List<int>.filled(bins, 0);
+    for (final v in values){ var idx = ((v-minV)/range*bins).floor(); if (idx>=bins) idx=bins-1; counts[idx]++; }
+    final maxC = counts.reduce(math.max).toDouble();
+    return ChartCard(title:'Histogram', subtitle:'Distribution of $column ($bins bins).', child: SizedBox(height:260, child: BarChart(BarChartData(maxY: maxC==0?1:maxC*1.2, borderData: FlBorderData(show:false), gridData: const FlGridData(show:true, drawVerticalLine:false), titlesData: FlTitlesData(topTitles: const AxisTitles(sideTitles: SideTitles(showTitles:false)), rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles:false)), bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles:true, getTitlesWidget:(v,meta){ final i=v.toInt(); if(i<0||i>=bins) return const SizedBox.shrink(); final start=minV + (range/bins)*i; return Padding(padding: const EdgeInsets.only(top:6), child: Text(start.toStringAsFixed(0), style:kAxisStyle.copyWith(fontSize:9))); }))), barGroups:[for(var i=0;i<bins;i++) BarChartGroupData(x:i, barRods:[BarChartRodData(toY: counts[i].toDouble(), color:kPrimaryColor, width:18, borderRadius: const BorderRadius.vertical(top:Radius.circular(4)))])]))));
+  }
+}
+
+class _BoxPlotRenderer extends StatelessWidget {
+  final String column; final List<Map<String, dynamic>> rows; final DatasetStats stats;
+  const _BoxPlotRenderer({required this.column, required this.rows, required this.stats});
+  @override
+  Widget build(BuildContext context) {
+    final s = stats.columns.where((c)=>c.name==column && c.isNumeric).toList();
+    if (s.isEmpty || s.first.min==null) return const EmptyState(icon: Icons.candlestick_chart, title:'No numeric data', subtitle:'Pick a numeric column for box plot.', button:SizedBox());
+    final c = s.first;
+    final minV=c.min!, q1=c.q1??minV, med=c.median??c.average??minV, q3=c.q3??c.max??minV, maxV=c.max!;
+    return ChartCard(title:'Box plot', subtitle:'Five-number summary for $column (min/Q1/median/Q3/max).', child: Column(children:[
+      SizedBox(height:180, child: CustomPaint(size: const Size(double.infinity,180), painter: _BoxPainter(minV:minV,q1:q1,med:med,q3:q3,maxV:maxV))),
+      const SizedBox(height:8),
+      Text('Min ${minV.toStringAsFixed(2)} | Q1 ${q1.toStringAsFixed(2)} | Median ${med.toStringAsFixed(2)} | Q3 ${q3.toStringAsFixed(2)} | Max ${maxV.toStringAsFixed(2)}', style:kCaptionStyle.copyWith(fontSize:11), textAlign: TextAlign.center),
+    ]));
+  }
+}
+
+class _BoxPainter extends CustomPainter {
+  final double minV,q1,med,q3,maxV;
+  _BoxPainter({required this.minV,required this.q1,required this.med,required this.q3,required this.maxV});
+  @override
+  void paint(Canvas canvas, Size size){
+    final range = (maxV-minV)==0?1:(maxV-minV);
+    double x(double v)=> 30 + (v-minV)/range*(size.width-60);
+    final yMid = size.height/2; const boxH=50.0;
+    final paint = Paint()..color=kPrimaryColor..style=PaintingStyle.stroke..strokeWidth=2;
+    final fill = Paint()..color=kPrimaryColor.withValues(alpha:0.15);
+    final box = Rect.fromLTRB(x(q1), yMid-boxH/2, x(q3), yMid+boxH/2);
+    canvas.drawRect(box, fill); canvas.drawRect(box, paint);
+    canvas.drawLine(Offset(x(minV), yMid), Offset(x(q1), yMid), paint);
+    canvas.drawLine(Offset(x(q3), yMid), Offset(x(maxV), yMid), paint);
+    canvas.drawLine(Offset(x(minV), yMid-15), Offset(x(minV), yMid+15), paint);
+    canvas.drawLine(Offset(x(maxV), yMid-15), Offset(x(maxV), yMid+15), paint);
+    final medPaint = Paint()..color=kCoralColor..strokeWidth=3;
+    canvas.drawLine(Offset(x(med), yMid-boxH/2), Offset(x(med), yMid+boxH/2), medPaint);
+  }
+  @override bool shouldRepaint(covariant CustomPainter oldDelegate)=>false;
+}
+
+class _HeatmapRenderer extends StatelessWidget {
+  final List<Map<String, dynamic>> rows; final DatasetStats stats;
+  const _HeatmapRenderer({required this.rows, required this.stats});
+  @override
+  Widget build(BuildContext context){
+    final nums = stats.numericColumns.map((c)=>c.name).take(6).toList();
+    if (nums.length < 2) return const EmptyState(icon: Icons.grid_on, title:'Not enough numeric columns', subtitle:'Need at least 2 numeric columns for correlation heatmap.', button:SizedBox());
+    final matrix = <List<double?>>[];
+    for (final a in nums){ final row=<double?>[]; for(final b in nums){ row.add(a==b?1.0:DatasetStatsService.correlation(rows:rows,xColumn:a,yColumn:b)); } matrix.add(row); }
+    return ChartCard(title:'Correlation heatmap', subtitle:'Pearson correlation between numeric columns.', child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+      Row(children:[const SizedBox(width:80), ...nums.map((n)=>SizedBox(width:64, child: Text(n, style:kAxisStyle.copyWith(fontSize:9), overflow: TextOverflow.ellipsis, textAlign: TextAlign.center)))]),
+      const SizedBox(height:6),
+      for(var i=0;i<nums.length;i++) Row(children:[SizedBox(width:80, child: Text(nums[i], style:kAxisStyle.copyWith(fontSize:9), overflow: TextOverflow.ellipsis)), ...List.generate(nums.length,(j){ final v=matrix[i][j]; final color = v==null?Colors.grey.shade200:Color.lerp(const Color(0xFFFF6B7A), const Color(0xFF14B8A0), ((v+1)/2).clamp(0.0,1.0))!; return Container(width:64,height:36,margin:const EdgeInsets.all(2), alignment:Alignment.center, decoration:BoxDecoration(color:color.withValues(alpha:0.75), borderRadius:BorderRadius.circular(6)), child: Text(v==null?'-':v.toStringAsFixed(2), style: const TextStyle(fontSize:10,fontWeight:FontWeight.w600,color:Colors.white))); })]),
+    ])));
+  }
+}
+
+class _RadarRenderer extends StatelessWidget {
+  final String xColumn; final String? yColumn; final List<Map<String,dynamic>> rows; final List<String> headers;
+  const _RadarRenderer({required this.xColumn, required this.yColumn, required this.rows, required this.headers});
+  @override
+  Widget build(BuildContext context){
+    final yCol = yColumn ?? headers.firstWhere((h)=>h!=xColumn, orElse: ()=>xColumn);
+    final groups = <String,double>{};
+    for(final r in rows){ final k=(r[xColumn]??'').toString().trim(); final v=double.tryParse((r[yCol]??'').toString()); if(k.isEmpty||v==null) continue; groups[k]=(groups[k]??0)+v; }
+    final entries = groups.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+    final top = entries.take(6).toList();
+    if(top.isEmpty) return const EmptyState(icon: Icons.radar, title:'No data', subtitle:'Pick suitable X/Y columns for radar chart.', button:SizedBox());
+    final maxV = top.map((e)=>e.value).reduce(math.max);
+    return ChartCard(title:'Radar chart', subtitle:'$yCol by $xColumn (top ${top.length} categories).', child: SizedBox(height:280, child: CustomPaint(size: const Size(double.infinity,280), painter: _RadarPainter(labels: top.map((e)=>e.key).toList(), values: top.map((e)=>maxV==0?0.0:e.value/maxV).toList()))));
+  }
+}
+class _RadarPainter extends CustomPainter{
+  final List<String> labels; final List<double> values;
+  _RadarPainter({required this.labels, required this.values});
+  @override void paint(Canvas canvas, Size size){
+    final center = Offset(size.width/2, size.height/2); final radius = math.min(size.width,size.height)/2 - 30; final n=labels.length;
+    final grid = Paint()..color=Colors.grey.shade300..style=PaintingStyle.stroke;
+    for(var ring=1; ring<=4; ring++){ final r=radius*ring/4; final path=Path(); for(var i=0;i<n;i++){ final a=-math.pi/2 + 2*math.pi*i/n; final p=Offset(center.dx+r*math.cos(a), center.dy+r*math.sin(a)); if(i==0) path.moveTo(p.dx,p.dy); else path.lineTo(p.dx,p.dy);} path.close(); canvas.drawPath(path,grid); }
+    for(var i=0;i<n;i++){ final a=-math.pi/2 + 2*math.pi*i/n; canvas.drawLine(center, Offset(center.dx+radius*math.cos(a), center.dy+radius*math.sin(a)), grid); final lp=Offset(center.dx+(radius+18)*math.cos(a), center.dy+(radius+18)*math.sin(a)); final tp=TextPainter(text:TextSpan(text:labels[i].length>10?'${labels[i].substring(0,10)}…':labels[i], style:const TextStyle(fontSize:9,color:Color(0xFF6F6D8F))), textDirection: TextDirection.ltr)..layout(maxWidth:70); tp.paint(canvas, Offset(lp.dx-tp.width/2, lp.dy-tp.height/2)); }
+    final path=Path(); for(var i=0;i<n;i++){ final a=-math.pi/2 + 2*math.pi*i/n; final r=radius*values[i].clamp(0.0,1.0); final p=Offset(center.dx+r*math.cos(a), center.dy+r*math.sin(a)); if(i==0) path.moveTo(p.dx,p.dy); else path.lineTo(p.dx,p.dy);} path.close();
+    canvas.drawPath(path, Paint()..color=const Color(0xFF6A4CFF).withValues(alpha:0.2)..style=PaintingStyle.fill);
+    canvas.drawPath(path, Paint()..color=const Color(0xFF6A4CFF)..style=PaintingStyle.stroke..strokeWidth=2);
+  }
+  @override bool shouldRepaint(covariant CustomPainter oldDelegate)=>false;
+}
+
+class _ParetoRenderer extends StatelessWidget {
+  final String xColumn; final String? yColumn; final List<Map<String,dynamic>> rows; final List<String> headers;
+  const _ParetoRenderer({required this.xColumn, required this.yColumn, required this.rows, required this.headers});
+  @override
+  Widget build(BuildContext context){
+    final pts = DatasetStatsService.groupByColumn(rows: rows, headers: headers, xColumn: xColumn, yColumn: yColumn).take(8).toList();
+    if(pts.isEmpty) return const EmptyState(icon: Icons.stacked_line_chart, title:'No data', subtitle:'Pick suitable columns.', button:SizedBox());
+    final total = pts.fold<double>(0,(s,p)=>s+p.value); double cum=0; final cumSpots=<FlSpot>[];
+    for(var i=0;i<pts.length;i++){ cum+=pts[i].value; cumSpots.add(FlSpot(i.toDouble(), total==0?0:(cum/total*100))); }
+    final maxY = pts.map((p)=>p.value).reduce(math.max);
+    return ChartCard(title:'Pareto chart', subtitle:'$xColumn by ${yColumn ?? "count"} with cumulative % line.', child:SizedBox(height:280, child:BarChart(BarChartData(maxY:maxY==0?1:maxY*1.2, borderData:FlBorderData(show:false), gridData:const FlGridData(show:true, drawVerticalLine:false), titlesData:FlTitlesData(topTitles: const AxisTitles(sideTitles: SideTitles(showTitles:false)), rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles:false)), bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles:true, getTitlesWidget:(v,m){ final i=v.toInt(); if(i<0||i>=pts.length) return const SizedBox.shrink(); return Padding(padding: const EdgeInsets.only(top:6), child: Text(pts[i].label.length>6?'${pts[i].label.substring(0,6)}…':pts[i].label, style:kAxisStyle.copyWith(fontSize:9))); }))), barGroups:[for(var i=0;i<pts.length;i++) BarChartGroupData(x:i, barRods:[BarChartRodData(toY: pts[i].value, color:kPrimaryColor, width:18, borderRadius: const BorderRadius.vertical(top:Radius.circular(4)))])]))));
+  }
+}
+
+class _WaterfallRenderer extends StatelessWidget {
+  final String xColumn; final String? yColumn; final List<Map<String,dynamic>> rows; final List<String> headers;
+  const _WaterfallRenderer({required this.xColumn, required this.yColumn, required this.rows, required this.headers});
+  @override
+  Widget build(BuildContext context){
+    final pts = DatasetStatsService.groupByColumn(rows: rows, headers: headers, xColumn: xColumn, yColumn: yColumn).take(8).toList();
+    if(pts.isEmpty) return const EmptyState(icon: Icons.waterfall_chart, title:'No data', subtitle:'Pick suitable columns.', button:SizedBox());
+    double running=0; final groups=<BarChartGroupData>[]; double maxY=0; double minY=0;
+    for(var i=0;i<pts.length;i++){ final start=running; final end=running+pts[i].value; groups.add(BarChartGroupData(x:i, barRods:[BarChartRodData(fromY:start, toY:end, color: pts[i].value>=0? kAccentColor: kCoralColor, width:18, borderRadius: BorderRadius.circular(4))])); running=end; if(end>maxY)maxY=end; if(start<minY)minY=start; }
+    return ChartCard(title:'Waterfall chart', subtitle:'Cumulative contribution by $xColumn.', child:SizedBox(height:260, child:BarChart(BarChartData(minY:minY<0?minY*1.2:0, maxY:maxY==0?1:maxY*1.2, borderData:FlBorderData(show:false), gridData:const FlGridData(show:true, drawVerticalLine:false), titlesData:FlTitlesData(topTitles: const AxisTitles(sideTitles: SideTitles(showTitles:false)), rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles:false)), bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles:true, getTitlesWidget:(v,m){ final i=v.toInt(); if(i<0||i>=pts.length) return const SizedBox.shrink(); return Padding(padding: const EdgeInsets.only(top:6), child: Text(pts[i].label.length>6?'${pts[i].label.substring(0,6)}…':pts[i].label, style:kAxisStyle.copyWith(fontSize:9))); }))), barGroups:groups))));
+  }
+}
+
+class _FunnelRenderer extends StatelessWidget {
+  final String xColumn; final String? yColumn; final List<Map<String,dynamic>> rows; final List<String> headers;
+  const _FunnelRenderer({required this.xColumn, required this.yColumn, required this.rows, required this.headers});
+  @override
+  Widget build(BuildContext context){
+    final pts = DatasetStatsService.groupByColumn(rows: rows, headers: headers, xColumn: xColumn, yColumn: yColumn).take(6).toList();
+    if(pts.isEmpty) return const EmptyState(icon: Icons.filter_alt_outlined, title:'No data', subtitle:'Pick suitable columns.', button:SizedBox());
+    final maxV = pts.map((p)=>p.value).reduce(math.max);
+    return ChartCard(title:'Funnel chart', subtitle:'$xColumn stages by ${yColumn ?? "count"}.', child: Column(children:[for(var i=0;i<pts.length;i++) Padding(padding: const EdgeInsets.symmetric(vertical:4), child: Row(children:[SizedBox(width:90, child: Text(pts[i].label, style:kAxisStyle, overflow: TextOverflow.ellipsis)), const SizedBox(width:8), Expanded(child: Align(alignment: Alignment.center, child: Container(height:28, width: (MediaQuery.of(context).size.width-180) * (maxV==0?0.2:(pts[i].value/maxV)).clamp(0.15,1.0), decoration: BoxDecoration(color: kChartPalette[i % kChartPalette.length].withValues(alpha:0.8), borderRadius: BorderRadius.circular(6)), alignment: Alignment.center, child: Text(pts[i].value.toStringAsFixed(0), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)))) )]))]));
+  }
+}
+
+class _TreemapRenderer extends StatelessWidget {
+  final String xColumn; final List<Map<String,dynamic>> rows;
+  const _TreemapRenderer({required this.xColumn, required this.rows});
+  @override
+  Widget build(BuildContext context){
+    final groups=<String,int>{}; for(final r in rows){ final k=(r[xColumn]??'').toString().trim(); if(k.isEmpty) continue; groups[k]=(groups[k]??0)+1; }
+    final entries = groups.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+    final top = entries.take(10).toList();
+    if(top.isEmpty) return const EmptyState(icon: Icons.grid_view, title:'No data', subtitle:'Pick a categorical column.', button:SizedBox());
+    final total = top.fold<int>(0,(s,e)=>s+e.value);
+    return ChartCard(title:'Treemap', subtitle:'Record share by $xColumn (size = count).', child: Wrap(spacing:6, runSpacing:6, children:[for(var i=0;i<top.length;i++) Container(width: (80 + (top[i].value/total)*220).clamp(80, 220), height: 64, padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: kChartPalette[i%kChartPalette.length].withValues(alpha:0.8), borderRadius: BorderRadius.circular(10)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children:[Text(top[i].key, style: const TextStyle(color: Colors.white,fontSize:11,fontWeight:FontWeight.w700), overflow: TextOverflow.ellipsis), Text('${top[i].value}', style: const TextStyle(color: Colors.white70,fontSize:10))]))]));
   }
 }
