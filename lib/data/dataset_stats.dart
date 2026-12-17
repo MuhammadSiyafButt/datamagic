@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 class ColumnStat {
   final String name;
   final bool isNumeric;
+  final bool isDate;
   final int valueCount;
   final double? sum;
   final double? average;
@@ -14,6 +15,7 @@ class ColumnStat {
   ColumnStat({
     required this.name,
     required this.isNumeric,
+    required this.isDate,
     required this.valueCount,
     this.sum,
     this.average,
@@ -37,8 +39,12 @@ class DatasetStats {
 
   List<ColumnStat> get numericColumns =>
       columns.where((c) => c.isNumeric).toList();
+  List<ColumnStat> get dateColumns =>
+      columns.where((c) => c.isDate).toList();
+  /// Categorical columns exclude date columns — dates should not be treated
+  /// as categories for pie/bar charts.
   List<ColumnStat> get categoricalColumns =>
-      columns.where((c) => !c.isNumeric).toList();
+      columns.where((c) => !c.isNumeric && !c.isDate).toList();
 }
 
 /// One labelled value used by charts.
@@ -74,6 +80,32 @@ class DatasetStatsService {
     });
   }
 
+  /// Whether every non-empty cell looks like a date (YYYY-MM-DD, DD/MM/YYYY,
+  /// MM/DD/YYYY, or "Mon YYYY" style).
+  static bool _isDateColumn(List<String> values) {
+    final nonEmpty =
+        values.where((v) => v.trim().isNotEmpty).toList(growable: false);
+    if (nonEmpty.isEmpty) {
+      return false;
+    }
+    final dateRegex = RegExp(
+      r'^\d{4}-\d{2}-\d{2}$|'        // 2026-01-15
+      r'^\d{2}/\d{2}/\d{4}$|'        // 15/01/2026
+      r'^\d{2}-\d{2}-\d{4}$|'        // 15-01-2026
+      r'^\d{1,2}/\d{1,2}/\d{4}$|'    // 1/15/2026
+      r'^[A-Za-z]{3} \d{4}$',        // Jan 2026
+    );
+    return nonEmpty.every((v) {
+      try {
+        // Try parsing as DateTime
+        return DateTime.tryParse(v.trim()) != null ||
+            dateRegex.hasMatch(v.trim());
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
   /// Compute aggregate statistics for every column.
   static DatasetStats compute(
     List<String> headers,
@@ -86,6 +118,7 @@ class DatasetStatsService {
       final nonEmpty =
           values.where((v) => v.trim().isNotEmpty).toList(growable: false);
       final numeric = _isNumericColumn(values);
+      final isDate = !numeric && _isDateColumn(values);
 
       double? sum, average, min, max;
       final categoryCounts = <String, int>{};
@@ -100,7 +133,8 @@ class DatasetStatsService {
         average = sumVal / nums.length;
         min = nums.reduce((a, b) => a < b ? a : b);
         max = nums.reduce((a, b) => a > b ? a : b);
-      } else {
+      } else if (!isDate) {
+        // Only count categories for non-date, non-numeric columns
         for (final v in nonEmpty) {
           categoryCounts[v] = (categoryCounts[v] ?? 0) + 1;
         }
@@ -109,6 +143,7 @@ class DatasetStatsService {
       columns.add(ColumnStat(
         name: header,
         isNumeric: numeric,
+        isDate: isDate,
         valueCount: nonEmpty.length,
         sum: sum,
         average: average,

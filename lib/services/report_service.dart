@@ -20,6 +20,52 @@ class ReportService {
   }) async {
     final pdf = pw.Document();
 
+    // Pre-compute business insights
+    final salesCol = stats.numericColumns.firstWhere(
+      (c) => c.name.toLowerCase().contains('sale'),
+      orElse: () => stats.numericColumns.isNotEmpty ? stats.numericColumns.first : stats.columns.first,
+    );
+    final quantityCol = stats.numericColumns.length > 1
+        ? stats.numericColumns.firstWhere(
+            (c) => c.name.toLowerCase().contains('quant'),
+            orElse: () => stats.numericColumns[1],
+          )
+        : null;
+    final categoryCol = stats.categoricalColumns.isNotEmpty ? stats.categoricalColumns.first : null;
+    final regionCol = stats.categoricalColumns.length > 1 ? stats.categoricalColumns[1] : null;
+
+    // Category-wise sales
+    final Map<String, double> categorySales = {};
+    for (final row in rows) {
+      final cat = row[categoryCol?.name ?? '']?.toString() ?? '';
+      if (cat.trim().isEmpty || categoryCol == null) continue;
+      final val = double.tryParse(row[salesCol.name]?.toString() ?? '') ?? 0;
+      categorySales[cat] = (categorySales[cat] ?? 0) + val;
+    }
+    final categorySalesSorted = categorySales.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    // Region-wise sales
+    final Map<String, double> regionSales = {};
+    for (final row in rows) {
+      final reg = row[regionCol?.name ?? '']?.toString() ?? '';
+      if (reg.trim().isEmpty || regionCol == null) continue;
+      final val = double.tryParse(row[salesCol.name]?.toString() ?? '') ?? 0;
+      regionSales[reg] = (regionSales[reg] ?? 0) + val;
+    }
+    final regionSalesSorted = regionSales.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    // Outlier detection: any single record > 20% of total sales
+    final totalSales = salesCol.sum ?? 0;
+    final outlierRows = <Map<String, dynamic>>[];
+    for (final row in rows) {
+      final val = double.tryParse(row[salesCol.name]?.toString() ?? '') ?? 0;
+      if (totalSales > 0 && val / totalSales > 0.20) {
+        outlierRows.add(row);
+      }
+    }
+
     // =====================================================================
     // PAGE 1: Executive Summary + Key Findings
     // =====================================================================
@@ -131,7 +177,7 @@ class ReportService {
                 _StatCard(
                   title: 'Text/Categorical Columns',
                   value: stats.categoricalColumns.length.toString(),
-                  subtitle: 'Groupable data',
+                  subtitle: 'Groupable data (excl. dates)',
                   color: PdfColor.fromInt(0xFFFF6B7A),
                 ),
               ],
@@ -148,7 +194,17 @@ class ReportService {
               ),
             ),
             pw.SizedBox(height: 12),
-            ..._buildKeyFindings(stats, headers, rows),
+            ..._buildKeyFindings(
+              stats, headers, rows,
+              salesCol: salesCol,
+              quantityCol: quantityCol,
+              categoryCol: categoryCol,
+              regionCol: regionCol,
+              categorySalesSorted: categorySalesSorted,
+              regionSalesSorted: regionSalesSorted,
+              outlierRows: outlierRows,
+              totalSales: totalSales,
+            ),
 
             pw.SizedBox(height: 24),
 
@@ -204,7 +260,7 @@ class ReportService {
     );
 
     // =====================================================================
-    // PAGE 2: Detailed Statistics
+    // PAGE 2: Detailed Statistics + Category/Region Breakdown
     // =====================================================================
     pdf.addPage(
       pw.Page(
@@ -268,39 +324,90 @@ class ReportService {
               pw.SizedBox(height: 24),
             ],
 
-            if (stats.categoricalColumns.isNotEmpty) ...[
+            // Category-wise Sales Breakdown
+            if (categorySalesSorted.isNotEmpty) ...[
               pw.Text(
-                'Categorical Column Analysis (Top Values):',
+                '6. Category-wise Sales Breakdown',
                 style: pw.TextStyle(
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: pw.FontWeight.bold,
+                  color: PdfColor.fromInt(0xFF1B1745),
                 ),
               ),
               pw.SizedBox(height: 10),
-              for (final c in stats.categoricalColumns.take(4))
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      '${c.name} — Top 5 Categories:',
-                      style: pw.TextStyle(
-                        fontSize: 11,
-                        fontWeight: pw.FontWeight.bold,
-                        color: PdfColor.fromInt(0xFF6A4CFF),
-                      ),
-                    ),
-                    pw.SizedBox(height: 4),
-                    ..._categoryListWidgets(c),
-                    pw.SizedBox(height: 12),
-                  ],
+              pw.Table(
+                border: pw.TableBorder.all(
+                  color: PdfColor.fromInt(0xFFE6E7F2),
+                  width: 0.5,
                 ),
+                children: [
+                  pw.TableRow(
+                    children: [
+                      _TableCell('Category', bold: true, fill: true),
+                      _TableCell('Total Sales', bold: true, fill: true),
+                      _TableCell('Share %', bold: true, fill: true),
+                    ],
+                  ),
+                  for (final e in categorySalesSorted)
+                    pw.TableRow(
+                      children: [
+                        _TableCell(e.key),
+                        _TableCell(e.value.toStringAsFixed(2)),
+                        _TableCell(
+                          (totalSales > 0 ? e.value / totalSales * 100 : 0)
+                              .toStringAsFixed(1),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+              pw.SizedBox(height: 20),
             ],
 
-            pw.SizedBox(height: 30),
+            // Region-wise Sales Breakdown
+            if (regionSalesSorted.isNotEmpty) ...[
+              pw.Text(
+                '7. Region-wise Sales Breakdown',
+                style: pw.TextStyle(
+                  fontSize: 14,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColor.fromInt(0xFF1B1745),
+                ),
+              ),
+              pw.SizedBox(height: 10),
+              pw.Table(
+                border: pw.TableBorder.all(
+                  color: PdfColor.fromInt(0xFFE6E7F2),
+                  width: 0.5,
+                ),
+                children: [
+                  pw.TableRow(
+                    children: [
+                      _TableCell('Region', bold: true, fill: true),
+                      _TableCell('Total Sales', bold: true, fill: true),
+                      _TableCell('Share %', bold: true, fill: true),
+                    ],
+                  ),
+                  for (final e in regionSalesSorted)
+                    pw.TableRow(
+                      children: [
+                        _TableCell(e.key),
+                        _TableCell(e.value.toStringAsFixed(2)),
+                        _TableCell(
+                          (totalSales > 0 ? e.value / totalSales * 100 : 0)
+                              .toStringAsFixed(1),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+              pw.SizedBox(height: 24),
+            ],
+
             pw.Divider(),
             pw.Center(
               child: pw.Text(
-                'Page 2 of 3 — Detailed Statistics',
+                'Page 2 of 3 — Detailed Statistics & Breakdowns',
                 style: pw.TextStyle(
                   fontSize: 10,
                   color: PdfColor.fromInt(0xFF6F6D8F),
@@ -322,7 +429,7 @@ class ReportService {
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Text(
-              '6. Data Visualizations (Charts)',
+              '7. Data Visualizations (Charts)',
               style: pw.TextStyle(
                 fontSize: 18,
                 fontWeight: pw.FontWeight.bold,
@@ -337,7 +444,7 @@ class ReportService {
             ),
             pw.SizedBox(height: 16),
 
-            // Pie chart (legend-based visual)
+            // Pie chart — use first categorical column (NOT date)
             if (stats.categoricalColumns.isNotEmpty) ...[
               pw.Container(
                 height: 200,
@@ -347,60 +454,47 @@ class ReportService {
               pw.SizedBox(height: 8),
               pw.Text(
                 'Figure 1: Record distribution by ${stats.categoricalColumns.first.name}. '
-                'Shows how your data is spread across different categories.',
+                'Shows how your ${stats.totalRecords} records are spread across '
+                '${stats.categoricalColumns.first.name} categories.',
                 style: pw.TextStyle(fontSize: 9.5, color: PdfColors.grey),
               ),
               pw.SizedBox(height: 20),
             ],
 
-            // Bar chart (container bars)
-            if (stats.numericColumns.isNotEmpty &&
-                stats.categoricalColumns.isNotEmpty) ...[
+            // Bar chart — Category-wise Sales (NOT Date)
+            if (categorySalesSorted.isNotEmpty) ...[
               pw.Container(
                 height: 200,
                 width: double.infinity,
-                child: _drawBarChart(
-                  stats.numericColumns.first,
-                  stats.categoricalColumns.first,
-                  rows,
-                  headers,
-                ),
+                child: _drawCategorySalesBarChart(categorySalesSorted.take(8).toList()),
               ),
               pw.SizedBox(height: 8),
               pw.Text(
-                'Figure 2: Total ${stats.numericColumns.first.name} per '
-                '${stats.categoricalColumns.first.name}. Highlights which '
-                'category contributes the most.',
+                'Figure 2: Total Sales by Category. Shows which product category '
+                'contributes the most revenue.',
                 style: pw.TextStyle(fontSize: 9.5, color: PdfColors.grey),
               ),
               pw.SizedBox(height: 20),
             ],
 
-            // Line chart (container-based trend)
-            if (stats.numericColumns.length >= 2) ...[
+            // Region-wise bar chart
+            if (regionSalesSorted.isNotEmpty) ...[
               pw.Container(
                 height: 180,
                 width: double.infinity,
-                child: _drawLineChartSimple(
-                  stats.numericColumns.first,
-                  stats.numericColumns.last,
-                  rows,
-                  headers,
-                ),
+                child: _drawRegionSalesBarChart(regionSalesSorted.take(8).toList()),
               ),
               pw.SizedBox(height: 8),
               pw.Text(
-                'Figure 3: Trend of ${stats.numericColumns.last.name} over '
-                '${stats.numericColumns.first.name}. Shows how values change.',
+                'Figure 3: Total Sales by Region. Shows which region performs best.',
                 style: pw.TextStyle(fontSize: 9.5, color: PdfColors.grey),
               ),
+              pw.SizedBox(height: 24),
             ],
-
-            pw.SizedBox(height: 24),
 
             // Data preview
             pw.Text(
-              '7. Data Preview (First 20 Rows)',
+              '8. Data Preview (First 20 Rows)',
               style: pw.TextStyle(
                 fontSize: 16,
                 fontWeight: pw.FontWeight.bold,
@@ -479,48 +573,73 @@ class ReportService {
   static List<pw.Widget> _buildKeyFindings(
     DatasetStats stats,
     List<String> headers,
-    List<Map<String, dynamic>> rows,
-  ) {
+    List<Map<String, dynamic>> rows, {
+    required ColumnStat salesCol,
+    ColumnStat? quantityCol,
+    ColumnStat? categoryCol,
+    ColumnStat? regionCol,
+    required List<MapEntry<String, double>> categorySalesSorted,
+    required List<MapEntry<String, double>> regionSalesSorted,
+    required List<Map<String, dynamic>> outlierRows,
+    required double totalSales,
+  }) {
     final findings = <pw.Widget>[];
     final numeric = stats.numericColumns;
 
-    if (numeric.isNotEmpty) {
-      final topNumeric = numeric.reduce((a, b) =>
-          (a.sum ?? 0) > (b.sum ?? 0) ? a : b);
+    // 1. Sales insights
+    findings.add(pw.Text(
+      '• Total Sales: ${totalSales.toStringAsFixed(0)} across ${stats.totalRecords} records. '
+      'Average sale per record: ${salesCol.average?.toStringAsFixed(0) ?? "N/A"}.',
+      style: pw.TextStyle(fontSize: 11),
+    ));
+    findings.add(pw.SizedBox(height: 6));
+
+    // 2. Highest sales category
+    if (categorySalesSorted.isNotEmpty) {
+      final topCat = categorySalesSorted.first;
       findings.add(pw.Text(
-        '• Highest total value: "${topNumeric.name}" has the largest sum '
-        '(${topNumeric.sum?.toStringAsFixed(2) ?? "N/A"}).',
+        '• Top Category: "${topCat.key}" leads with ${topCat.value.toStringAsFixed(0)} '
+          'sales (${(topCat.value / totalSales * 100).toStringAsFixed(1)}% of total).',
         style: pw.TextStyle(fontSize: 11),
       ));
       findings.add(pw.SizedBox(height: 6));
     }
 
-    if (numeric.isNotEmpty) {
-      final avgCol = numeric.reduce((a, b) =>
-          (a.average ?? 0) > (b.average ?? 0) ? a : b);
+    // 3. Top region
+    if (regionSalesSorted.isNotEmpty) {
+      final topReg = regionSalesSorted.first;
       findings.add(pw.Text(
-        '• Highest average: "${avgCol.name}" averages '
-        '${avgCol.average?.toStringAsFixed(2) ?? "N/A"} per record.',
+        '• Top Region: "${topReg.key}" leads with ${topReg.value.toStringAsFixed(0)} '
+          'sales (${(topReg.value / totalSales * 100).toStringAsFixed(1)}% of total).',
         style: pw.TextStyle(fontSize: 11),
       ));
       findings.add(pw.SizedBox(height: 6));
     }
 
-    final categorical = stats.categoricalColumns;
-    if (categorical.isNotEmpty) {
-      final topCat = categorical.first;
-      final entries = topCat.categoryCounts.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      if (entries.isNotEmpty) {
+    // 4. Quantity insights
+    if (quantityCol != null) {
+      findings.add(pw.Text(
+        '• Total Quantity: ${quantityCol.sum?.toStringAsFixed(0) ?? "N/A"} units sold. '
+        'Average quantity per order: ${quantityCol.average?.toStringAsFixed(2) ?? "N/A"}.',
+        style: pw.TextStyle(fontSize: 11),
+      ));
+      findings.add(pw.SizedBox(height: 6));
+    }
+
+    // 5. Outliers
+    if (outlierRows.isNotEmpty) {
+      for (final outlier in outlierRows.take(3)) {
+        final val = double.tryParse(outlier[salesCol.name]?.toString() ?? '') ?? 0;
         findings.add(pw.Text(
-          '• Most common "${topCat.name}": "${entries.first.key}" appears '
-          '${entries.first.value} times (most frequent).',
+          '• Outlier Alert: A single record with Sales of ${val.toStringAsFixed(0)} '
+          'represents ${(val / totalSales * 100).toStringAsFixed(1)}% of total sales.',
           style: pw.TextStyle(fontSize: 11),
         ));
         findings.add(pw.SizedBox(height: 6));
       }
     }
 
+    // 6. Data completeness
     findings.add(pw.Text(
       '• Data completeness: ${stats.totalRecords} records successfully loaded and analyzed.',
       style: pw.TextStyle(fontSize: 11),
@@ -629,7 +748,7 @@ class _TableCell extends pw.StatelessWidget {
 }
 
 // =====================================================================
-// CHART DRAWING HELPERS (Container-based, no CustomPaint needed)
+// CHART DRAWING HELPERS
 // =====================================================================
 
 pw.Widget _drawPieChartLegend(ColumnStat col) {
@@ -649,7 +768,6 @@ pw.Widget _drawPieChartLegend(ColumnStat col) {
   return pw.Row(
     crossAxisAlignment: pw.CrossAxisAlignment.start,
     children: [
-      // Left side: pie visual (simulated with stacked containers)
       pw.Container(
         width: 140,
         height: 140,
@@ -679,13 +797,12 @@ pw.Widget _drawPieChartLegend(ColumnStat col) {
         ),
       ),
       pw.SizedBox(width: 20),
-      // Right side: legend
       pw.Expanded(
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Text(
-              'Category Breakdown:',
+              '${col.name} Breakdown:',
               style: pw.TextStyle(
                 fontSize: 11,
                 fontWeight: pw.FontWeight.bold,
@@ -721,42 +838,28 @@ pw.Widget _drawPieChartLegend(ColumnStat col) {
   );
 }
 
-pw.Widget _drawBarChart(
-  ColumnStat numericCol,
-  ColumnStat catCol,
-  List<Map<String, dynamic>> rows,
-  List<String> headers,
+pw.Widget _drawCategorySalesBarChart(
+  List<MapEntry<String, double>> sorted,
 ) {
-  final totals = <String, double>{};
-  for (final row in rows) {
-    final cat = row[catCol.name]?.toString() ?? '';
-    if (cat.trim().isEmpty) continue;
-    final val = double.tryParse(row[numericCol.name]?.toString() ?? '') ?? 0;
-    totals[cat] = (totals[cat] ?? 0) + val;
-  }
-
-  final sorted = totals.entries.toList()
-    ..sort((a, b) => b.value.compareTo(a.value));
   if (sorted.isEmpty) {
-    return pw.Text('No data available for bar chart.');
+    return pw.Text('No category sales data available.');
   }
 
   final maxVal = sorted.map((e) => e.value).reduce(math.max);
   final barHeight = 22.0;
-  final gap = 10.0;
 
   return pw.Column(
     mainAxisSize: pw.MainAxisSize.min,
     children: [
-      ...sorted.take(8).map((e) {
+      ...sorted.map((e) {
         final pct = maxVal == 0 ? 0.0 : e.value / maxVal;
         return pw.Container(
-          margin: pw.EdgeInsets.only(bottom: gap),
+          margin: pw.EdgeInsets.only(bottom: 10),
           child: pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
               pw.Container(
-                width: 80,
+                width: 100,
                 alignment: pw.Alignment.centerRight,
                 child: pw.Text(
                   e.key,
@@ -771,7 +874,7 @@ pw.Widget _drawBarChart(
               ),
               pw.SizedBox(width: 8),
               pw.Text(
-                e.value.toStringAsFixed(1),
+                e.value.toStringAsFixed(0),
                 style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
               ),
             ],
@@ -782,66 +885,49 @@ pw.Widget _drawBarChart(
   );
 }
 
-pw.Widget _drawLineChartSimple(
-  ColumnStat xCol,
-  ColumnStat yCol,
-  List<Map<String, dynamic>> rows,
-  List<String> headers,
+pw.Widget _drawRegionSalesBarChart(
+  List<MapEntry<String, double>> sorted,
 ) {
-  final points = <double>[];
-  for (final row in rows) {
-    final y = double.tryParse(row[yCol.name]?.toString() ?? '');
-    if (y != null) {
-      points.add(y);
-    }
-  }
-  if (points.isEmpty) {
-    return pw.Text('No numeric data available for line chart.');
+  if (sorted.isEmpty) {
+    return pw.Text('No region sales data available.');
   }
 
-  final maxY = points.reduce(math.max);
-  final pointCount = points.length.clamp(1, 12);
-  final stepWidth = 30.0;
+  final maxVal = sorted.map((e) => e.value).reduce(math.max);
+  final barHeight = 22.0;
 
   return pw.Column(
     mainAxisSize: pw.MainAxisSize.min,
     children: [
-      pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text(
-            maxY.toStringAsFixed(1),
-            style: pw.TextStyle(fontSize: 8),
-          ),
-          pw.Container(width: 1, height: 80, color: PdfColor.fromInt(0xFFE6E7F2)),
-          pw.Text(
-            '0',
-            style: pw.TextStyle(fontSize: 8),
-          ),
-        ],
-      ),
-      pw.SizedBox(height: 8),
-      pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: List.generate(pointCount, (i) {
-          final pct = maxY == 0 ? 0.0 : points[i] / maxY;
-          return pw.Column(
-            mainAxisSize: pw.MainAxisSize.min,
+      ...sorted.map((e) {
+        final pct = maxVal == 0 ? 0.0 : e.value / maxVal;
+        return pw.Container(
+          margin: pw.EdgeInsets.only(bottom: 10),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
               pw.Container(
-                width: 2,
-                height: 80 * pct,
-                color: PdfColor.fromInt(0xFF6A4CFF),
+                width: 100,
+                alignment: pw.Alignment.centerRight,
+                child: pw.Text(
+                  e.key,
+                  style: pw.TextStyle(fontSize: 8),
+                ),
               ),
-              pw.SizedBox(height: 4),
+              pw.SizedBox(width: 8),
+              pw.Container(
+                width: 200 * pct,
+                height: barHeight,
+                color: PdfColor.fromInt(0xFF14B8A0),
+              ),
+              pw.SizedBox(width: 8),
               pw.Text(
-                '${i + 1}',
-                style: pw.TextStyle(fontSize: 7),
+                e.value.toStringAsFixed(0),
+                style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
               ),
             ],
-          );
-        }),
-      ),
+          ),
+        );
+      }).toList(),
     ],
   );
 }
