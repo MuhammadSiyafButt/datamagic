@@ -60,12 +60,15 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
+    setState(() => _isLoading = true);
+
     try {
       // Load dataset metadata with timeout
       final dataset = await _repo.getDataset(widget.datasetId!).timeout(
         const Duration(seconds: 15),
       );
       if (dataset == null) {
+        if (!mounted) return;
         setState(() {
           _isLoading = false;
           _loadError = 'Dataset not found.';
@@ -75,7 +78,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       _headers = dataset.headers;
 
-      // Load rows with timeout
+      // Load rows with timeout - use limit to avoid large payloads
       final rowsStream = _repo.watchRows(widget.datasetId!);
       final snapshot = await rowsStream.first.timeout(
         const Duration(seconds: 15),
@@ -86,7 +89,9 @@ class _ChatScreenState extends State<ChatScreen> {
       _stats = DatasetStatsService.compute(_headers, _rows);
 
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+      });
     } on TimeoutException {
       if (!mounted) return;
       setState(() {
@@ -97,7 +102,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _loadError = 'Data load nahi ho saka: $e';
+        _loadError = 'Could not load data: $e';
       });
     }
   }

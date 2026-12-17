@@ -698,56 +698,98 @@ class _CategoricalChart extends StatelessWidget {
     }
 
     final total = entries.fold<int>(0, (sum, e) => sum + e.value);
+    final topEntry = entries.first;
+    final topPct = (topEntry.value / total * 100).toStringAsFixed(1);
     final isDoughnut = chartType == 'Doughnut';
+    final screenWidth = MediaQuery.of(context).size.width;
+    final chartSize = (screenWidth - 60).clamp(200.0, 320.0);
 
     return ChartCard(
       title: '$chartType chart — $xColumn',
       subtitle: 'Record count per category (total ${formatInt(total)}).',
       child: SizedBox(
-        height: 300,
-        child: Stack(
-          alignment: Alignment.center,
+        height: chartSize + 40,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            PieChart(
-              PieChartData(
-                startDegreeOffset: -90,
-                sectionsSpace: isDoughnut ? 4 : 2,
-                centerSpaceRadius: isDoughnut ? 70 : 0,
-                borderData: FlBorderData(show: false),
-                pieTouchData: PieTouchData(
-                  touchCallback: (_, __) {},
-                ),
-                sections: [
-                  for (var i = 0; i < entries.length; i++)
-                    PieChartSectionData(
-                      value: entries[i].value.toDouble(),
-                      color: kChartPalette[i % kChartPalette.length],
-                      showTitle: false,
-                      radius: 28,
+            SizedBox(
+              height: chartSize,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  PieChart(
+                    PieChartData(
+                      startDegreeOffset: -90,
+                      sectionsSpace: isDoughnut ? 4 : 2,
+                      centerSpaceRadius: isDoughnut ? 60 : 0,
+                      borderData: FlBorderData(show: false),
+                      pieTouchData: PieTouchData(
+                        touchCallback: (_, __) {},
+                      ),
+                      sections: [
+                        for (var i = 0; i < entries.length; i++)
+                          PieChartSectionData(
+                            value: entries[i].value.toDouble(),
+                            color: kChartPalette[i % kChartPalette.length],
+                            showTitle: false,
+                            radius: 26,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (isDoughnut)
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          formatInt(total),
+                          style: const TextStyle(
+                            fontFamily: kFontFamily,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: kTextPrimaryColor,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'records',
+                          style: kLabelStyle.copyWith(color: kTextSecondaryColor),
+                        ),
+                      ],
                     ),
                 ],
               ),
             ),
-            if (isDoughnut)
-              Column(
-                mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: 12),
+            // Summary text below chart
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: kPrimaryLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    formatInt(total),
-                    style: const TextStyle(
-                      fontFamily: kFontFamily,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: kTextPrimaryColor,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'records',
-                    style: kLabelStyle.copyWith(color: kTextSecondaryColor),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: kPrimaryColor,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Summary: Top category is "${topEntry.key}" with ${topEntry.value} records (${topPct}%). Total ${entries.length} categories found.',
+                          style: kCaptionStyle.copyWith(fontSize: 11.5),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
+            ),
           ],
         ),
       ),
@@ -804,6 +846,10 @@ class _ValueChart extends StatelessWidget {
 
     final maxValue = points.map((p) => p.value).reduce(math.max);
     final maxY = maxValue == 0 ? 1.0 : (maxValue / 10).ceil() * 10.0;
+    final topEntry = points.first;
+    final topPct = (topEntry.value / maxValue * 100).toStringAsFixed(1);
+    final screenWidth = MediaQuery.of(context).size.width;
+    final chartHeight = (screenWidth - 60) * 0.55;
 
     return ChartCard(
       title: '$chartType chart',
@@ -815,113 +861,153 @@ class _ValueChart extends StatelessWidget {
         color: kPrimaryColor,
       ),
       child: SizedBox(
-        height: 300,
-        child: BarChart(
-          BarChartData(
-            alignment: BarChartAlignment.spaceAround,
-            minY: 0,
-            maxY: maxY,
-            borderData: FlBorderData(show: false),
-            gridData: FlGridData(
-              show: true,
-              drawVerticalLine: false,
-              horizontalInterval: maxY / 5 == 0 ? 1.0 : maxY / 5,
-              getDrawingHorizontalLine: (value) => const FlLine(
-                color: kBorderColor,
-                strokeWidth: 1,
-                dashArray: [4, 4],
+        height: chartHeight + 70,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: chartHeight,
+              child: BarChart(
+                BarChartData(
+                  alignment: BarChartAlignment.spaceAround,
+                  minY: 0,
+                  maxY: maxY,
+                  borderData: FlBorderData(show: false),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: maxY / 5 == 0 ? 1.0 : maxY / 5,
+                    getDrawingHorizontalLine: (value) => const FlLine(
+                      color: kBorderColor,
+                      strokeWidth: 1,
+                      dashArray: [4, 4],
+                    ),
+                  ),
+                  barTouchData: BarTouchData(
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipColor: (group) => kInkColor,
+                      tooltipRoundedRadius: 10,
+                      fitInsideHorizontally: true,
+                      fitInsideVertically: true,
+                      getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                        final p = points[group.x.toInt()];
+                        return BarTooltipItem(
+                          '${p.label}\n',
+                          const TextStyle(
+                            fontFamily: kFontFamily,
+                            fontSize: 11,
+                            color: Colors.white70,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: p.value.toStringAsFixed(0),
+                              style: const TextStyle(
+                                fontFamily: kFontFamily,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(),
+                    rightTitles: const AxisTitles(),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 40,
+                        interval: maxY / 5 == 0 ? 1 : maxY / 5,
+                        getTitlesWidget: (value, meta) => SideTitleWidget(
+                          axisSide: meta.axisSide,
+                          space: 6,
+                          child: Text(value.toInt().toString(), style: kAxisStyle),
+                        ),
+                      ),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 28,
+                        getTitlesWidget: (value, meta) {
+                          final i = value.toInt();
+                          if (i < 0 || i >= points.length) {
+                            return const SizedBox.shrink();
+                          }
+                          return SideTitleWidget(
+                            axisSide: meta.axisSide,
+                            space: 8,
+                            child: RotatedBox(
+                              quarterTurns: 2,
+                              child: Text(
+                                points[i].label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: kAxisStyle.copyWith(fontSize: 8),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  barGroups: [
+                    for (var i = 0; i < points.length; i++)
+                      BarChartGroupData(
+                        x: i,
+                        barRods: [
+                          BarChartRodData(
+                            toY: points[i].value,
+                            width: 14.0,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(6),
+                            ),
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF8B73FF), kPrimaryColor],
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             ),
-            barTouchData: BarTouchData(
-              touchTooltipData: BarTouchTooltipData(
-                getTooltipColor: (group) => kInkColor,
-                tooltipRoundedRadius: 10,
-                fitInsideHorizontally: true,
-                fitInsideVertically: true,
-                getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                  final p = points[group.x.toInt()];
-                  return BarTooltipItem(
-                    '${p.label}\n',
-                    const TextStyle(
-                      fontFamily: kFontFamily,
-                      fontSize: 11,
-                      color: Colors.white70,
-                    ),
+            const SizedBox(height: 12),
+            // Summary text below chart
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: kPrimaryLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      TextSpan(
-                        text: p.value.toStringAsFixed(0),
-                        style: const TextStyle(
-                          fontFamily: kFontFamily,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: kPrimaryColor,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          yColumn == null
+                              ? 'Summary: Top category is "${topEntry.label}" with ${topEntry.value.toInt()} records (${topPct}%). Total ${points.length} categories shown.'
+                              : 'Summary: Top category is "${topEntry.label}" with ${topEntry.value.toStringAsFixed(0)} $yColumn (${topPct}% of max). Total ${points.length} categories shown.',
+                          style: kCaptionStyle.copyWith(fontSize: 11.5),
                         ),
                       ),
                     ],
-                  );
-                },
-              ),
-            ),
-            titlesData: FlTitlesData(
-              topTitles: const AxisTitles(),
-              rightTitles: const AxisTitles(),
-              leftTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 40,
-                  interval: maxY / 5 == 0 ? 1 : maxY / 5,
-                  getTitlesWidget: (value, meta) => SideTitleWidget(
-                    axisSide: meta.axisSide,
-                    space: 6,
-                    child: Text(value.toInt().toString(), style: kAxisStyle),
                   ),
-                ),
-              ),
-              bottomTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 28,
-                  getTitlesWidget: (value, meta) {
-                    final i = value.toInt();
-                    if (i < 0 || i >= points.length) {
-                      return const SizedBox.shrink();
-                    }
-                    return SideTitleWidget(
-                      axisSide: meta.axisSide,
-                      space: 8,
-                      child: RotatedBox(
-                        quarterTurns: 2,
-                        child: Text(
-                          points[i].label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: kAxisStyle.copyWith(fontSize: 9),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                ],
               ),
             ),
-            barGroups: [
-              for (var i = 0; i < points.length; i++)
-                BarChartGroupData(
-                  x: i,
-                  barRods: [
-                    BarChartRodData(
-                      toY: points[i].value,
-                      width: 16.0,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(6),
-                      ),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF8B73FF), kPrimaryColor],
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -968,6 +1054,10 @@ class _LineChartRenderer extends StatelessWidget {
 
     final maxY = points.map((p) => p.y).reduce(math.max);
     final maxX = points.map((p) => p.x).reduce(math.max);
+    final topPoint = points.reduce((a, b) => a.y > b.y ? a : b);
+    final topPct = (topPoint.y / maxY * 100).toStringAsFixed(1);
+    final screenWidth = MediaQuery.of(context).size.width;
+    final chartHeight = (screenWidth - 60) * 0.45;
 
     return ChartCard(
       title: 'Line chart',
@@ -977,115 +1067,153 @@ class _LineChartRenderer extends StatelessWidget {
         color: kAccentColor,
       ),
       child: SizedBox(
-        height: 300,
-        child: LineChart(
-          LineChartData(
-            minX: 0,
-            maxX: maxX.clamp(0, double.infinity).toDouble(),
-            minY: 0,
-            maxY: maxY * 1.1,
-            borderData: FlBorderData(show: false),
-            gridData: FlGridData(
-              show: true,
-              drawVerticalLine: false,
-              horizontalInterval: maxY / 5 == 0 ? 1.0 : maxY / 5,
-              getDrawingHorizontalLine: (value) => const FlLine(
-                color: kBorderColor,
-                strokeWidth: 1,
-                dashArray: [4, 4],
-              ),
-            ),
-            titlesData: FlTitlesData(
-              topTitles: const AxisTitles(),
-              rightTitles: const AxisTitles(),
-              leftTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 40,
-                  interval: maxY / 5 == 0 ? 1 : maxY / 5,
-                  getTitlesWidget: (value, meta) => SideTitleWidget(
-                    axisSide: meta.axisSide,
-                    space: 6,
-                    child: Text(value.toInt().toString(), style: kAxisStyle),
-                  ),
-                ),
-              ),
-              bottomTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 28,
-                  getTitlesWidget: (value, meta) {
-                    final i = value.toInt();
-                    if (i < 0 || i >= points.length) {
-                      return const SizedBox.shrink();
-                    }
-                    return SideTitleWidget(
-                      axisSide: meta.axisSide,
-                      space: 8,
-                      child: Text(
-                        points[i].x.toInt().toString(),
-                        style: kAxisStyle.copyWith(fontSize: 9),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            lineTouchData: LineTouchData(
-              touchTooltipData: LineTouchTooltipData(
-                getTooltipColor: (spot) => kInkColor,
-                tooltipRoundedRadius: 10,
-                fitInsideHorizontally: true,
-                fitInsideVertically: true,
-                getTooltipItems: (spots) => spots.map((s) {
-                  return LineTooltipItem(
-                    '${s.y.toStringAsFixed(0)}  ',
-                    const TextStyle(
-                      fontFamily: kFontFamily,
-                      fontSize: 11,
-                      color: Colors.white70,
+        height: chartHeight + 70,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: chartHeight,
+              child: LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: maxX.clamp(0, double.infinity).toDouble(),
+                  minY: 0,
+                  maxY: maxY * 1.1,
+                  borderData: FlBorderData(show: false),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: maxY / 5 == 0 ? 1.0 : maxY / 5,
+                    getDrawingHorizontalLine: (value) => const FlLine(
+                      color: kBorderColor,
+                      strokeWidth: 1,
+                      dashArray: [4, 4],
                     ),
+                  ),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(),
+                    rightTitles: const AxisTitles(),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 40,
+                        interval: maxY / 5 == 0 ? 1 : maxY / 5,
+                        getTitlesWidget: (value, meta) => SideTitleWidget(
+                          axisSide: meta.axisSide,
+                          space: 6,
+                          child: Text(value.toInt().toString(), style: kAxisStyle),
+                        ),
+                      ),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 28,
+                        getTitlesWidget: (value, meta) {
+                          final i = value.toInt();
+                          if (i < 0 || i >= points.length) {
+                            return const SizedBox.shrink();
+                          }
+                          return SideTitleWidget(
+                            axisSide: meta.axisSide,
+                            space: 8,
+                            child: Text(
+                              points[i].x.toInt().toString(),
+                              style: kAxisStyle.copyWith(fontSize: 8),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  lineTouchData: LineTouchData(
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipColor: (spot) => kInkColor,
+                      tooltipRoundedRadius: 10,
+                      fitInsideHorizontally: true,
+                      fitInsideVertically: true,
+                      getTooltipItems: (spots) => spots.map((s) {
+                        return LineTooltipItem(
+                          '${s.y.toStringAsFixed(0)}  ',
+                          const TextStyle(
+                            fontFamily: kFontFamily,
+                            fontSize: 11,
+                            color: Colors.white70,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: s.x.toStringAsFixed(0),
+                              style: const TextStyle(
+                                fontFamily: kFontFamily,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: points,
+                      isCurved: true,
+                      curveSmoothness: 0.25,
+                      preventCurveOverShooting: true,
+                      barWidth: 3.0,
+                      isStrokeCapRound: true,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF8B73FF), kPrimaryColor],
+                      ),
+                      dotData: FlDotData(show: false),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            kPrimaryColor.withValues(alpha: 0.22),
+                            kPrimaryColor.withValues(alpha: 0.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Summary text below chart
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: kPrimaryLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      TextSpan(
-                        text: s.x.toStringAsFixed(0),
-                        style: const TextStyle(
-                          fontFamily: kFontFamily,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: kPrimaryColor,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Summary: Trend shows ${topPoint.x.toInt()} reaches maximum value of ${topPoint.y.toStringAsFixed(0)} (${topPct}% of peak). ${points.length} data points plotted.',
+                          style: kCaptionStyle.copyWith(fontSize: 11.5),
                         ),
                       ),
                     ],
-                  );
-                }).toList(),
+                  ),
+                ],
               ),
             ),
-            lineBarsData: [
-              LineChartBarData(
-                spots: points,
-                isCurved: true,
-                curveSmoothness: 0.25,
-                preventCurveOverShooting: true,
-                barWidth: 3.0,
-                isStrokeCapRound: true,
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF8B73FF), kPrimaryColor],
-                ),
-                dotData: FlDotData(show: false),
-                belowBarData: BarAreaData(
-                  show: true,
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      kPrimaryColor.withValues(alpha: 0.22),
-                      kPrimaryColor.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );
